@@ -34,7 +34,7 @@ describe('страница материалов', () => {
     renderDay1();
     fireEvent.click(screen.getByRole('checkbox', { name: /Первый материал/ }));
     expect(Object.keys(useProgressStore.getState().completed)).toHaveLength(1);
-    expect(screen.getByText('Материал проверен')).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: /Первый материал/ }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText('1 из 1')).toBeTruthy();
   });
 
@@ -45,7 +45,8 @@ describe('страница материалов', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Название материала' }), {
       target: { value: 'Документы по участку №12' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Только день 1' }));
+    expect(screen.queryByRole('button', { name: 'Во всех днях' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Создать материал' }));
     expect(screen.getByText('Документы по участку №12')).toBeTruthy();
     expect(screen.queryByText(/XP/)).toBeNull();
   });

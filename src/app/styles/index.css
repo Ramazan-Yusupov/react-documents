@@ -25,6 +25,26 @@ code {
     display: none;
   }
 }
+@utility scrollbar-styled {
+  scrollbar-width: thin;
+  scrollbar-color: #475569 transparent;
+  &::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-color: #475569;
+    background-clip: padding-box;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background-color: #3b82f6;
+  }
+}
 @utility space-border {
   @apply space-y-4 border-b-4 border-gray-600 pb-4;
 }

@@ -11,6 +11,7 @@ it('сортирует только задачи выбранной карточ
     durationMin: 1,
     required: true,
     xp: 5,
+    files: [],
   });
   const tasks = [
     task('без времени', 'утро'),

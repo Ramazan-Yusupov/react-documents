@@ -6,6 +6,15 @@ export const planGroupSchema = z.object({
   checklist: z.boolean().optional(),
 });
 
+export const materialFileSchema = z.object({
+  id: z.string(),
+  name: z.string().trim().min(1),
+  type: z.string(),
+  size: z.number().int().nonnegative(),
+  createdAt: z.string(),
+  checksum: z.string().optional(),
+});
+
 export const planTaskSchema = z.object({
   id: z.string(),
   originId: z.string().optional(),
@@ -16,6 +25,7 @@ export const planTaskSchema = z.object({
   groupId: z.string().nullable(),
   scheduledTime: z.string().optional(),
   target: z.number().int().positive().optional(),
+  files: z.array(materialFileSchema).max(50).default([]),
 });
 
 /** Типы доступных пользовательских виджетов. */
@@ -75,6 +85,7 @@ export const userPlanSchema = z.object({
 
 export type PlanGroup = z.infer<typeof planGroupSchema>;
 export type PlanTask = z.infer<typeof planTaskSchema>;
+export type MaterialFile = z.infer<typeof materialFileSchema>;
 export type PlanWidget = z.infer<typeof planWidgetSchema>;
 export type PlanWidgetType = z.infer<typeof planWidgetTypeSchema>;
 export type PlanContentOrderItem = z.infer<typeof planContentOrderItemSchema>;

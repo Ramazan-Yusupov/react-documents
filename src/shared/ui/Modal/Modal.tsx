@@ -1,5 +1,6 @@
+import * as Dialog from '@radix-ui/react-dialog';
 import { cn } from '@/shared/lib';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode } from 'react';
 import { FaXmark } from 'react-icons/fa6';
 import { IconButton } from '../Buttons/IconButton';
 import { Typography } from '../Typography/Typography';
@@ -13,58 +14,37 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg';
   closeOnBackdrop?: boolean;
   className?: string;
+  bodyClassName?: string;
 }
 
 const sizes = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-2xl' };
 
-export function Modal({
-  open,
-  onClose,
-  title,
-  children,
-  footer,
-  size = 'md',
-  closeOnBackdrop = true,
-  className,
-}: ModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
-  // Нативный <dialog>: фокус, Escape и затемнение фона обрабатывает браузер
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
-
+export function Modal({ open, onClose, title, children, footer, size = 'md', closeOnBackdrop = true, className, bodyClassName }: ModalProps) {
   return (
-    <dialog
-      ref={dialogRef}
-      onClose={onClose}
-      onClick={(event) => {
-        if (closeOnBackdrop && event.target === event.currentTarget) onClose();
-      }}
-      className={cn(
-        'm-auto w-[calc(100%-2rem)] rounded-2xl border border-white/10 bg-neutral-900 p-0 text-white',
-        'backdrop:bg-black/70 backdrop:backdrop-blur-sm',
-        sizes[size],
-        className,
-      )}
-    >
-      <div className="flex flex-col gap-4 p-5">
-        <div className="flex-between gap-3">
-          {title ? <Typography as="h5" align="start" text={title} /> : <span />}
-          <IconButton
-            size="sm"
-            variant="ghost"
-            ariaLabel="Закрыть"
-            icon={<FaXmark />}
-            onClick={onClose}
-          />
-        </div>
-        <div className="flex flex-col gap-4">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2">{footer}</div>}
-      </div>
-    </dialog>
+    <Dialog.Root open={open} onOpenChange={(value) => { if (!value) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm" />
+        <Dialog.Content
+          onPointerDownOutside={(event) => { if (!closeOnBackdrop) event.preventDefault(); }}
+          onInteractOutside={(event) => { if (!closeOnBackdrop) event.preventDefault(); }}
+          className={cn(
+            'fixed left-1/2 top-1/2 z-[110] flex max-h-[85dvh] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-white/10 bg-neutral-900 p-0 text-white shadow-2xl outline-none',
+            sizes[size],
+            className,
+          )}
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 px-5 pb-3 pt-5">
+              {title ? <Dialog.Title asChild><Typography as="h5" align="start" text={title} /></Dialog.Title> : <Dialog.Title className="sr-only">Диалог</Dialog.Title>}
+              <Dialog.Close asChild>
+                <IconButton size="sm" variant="ghost" ariaLabel="Закрыть" icon={<FaXmark />} />
+              </Dialog.Close>
+          </div>
+          <div className={cn('scrollbar-styled flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 pb-5', bodyClassName)}>
+            <div className="flex min-h-0 flex-1 flex-col gap-4">{children}</div>
+          </div>
+          {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-white/10 p-5">{footer}</div>}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

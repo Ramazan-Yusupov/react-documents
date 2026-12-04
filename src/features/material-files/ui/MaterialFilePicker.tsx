@@ -1,0 +1,127 @@
+import type { ChangeEvent, DragEvent } from 'react';
+import { FaPaperclip, FaTrash } from 'react-icons/fa6';
+
+import type { MaterialFile } from '@/entities/plan';
+import { Button, IconButton, toast } from '@/shared/ui';
+import { readMaterialFile, saveMaterialFile } from '../model/storage';
+import { FileTypeIcon } from './FileTypeIcon';
+
+const MAX_FILES = 50;
+const MAX_FILE_SIZE = 50 * 1024 * 1024;
+
+interface MaterialFilePickerProps {
+  files: MaterialFile[];
+  onChange: (files: MaterialFile[]) => void;
+}
+
+export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps) {
+  async function addFiles(list: FileList | File[]) {
+    const incoming = Array.from(list);
+    const available = MAX_FILES - files.length;
+    if (available <= 0) {
+      toast.error('К материалу можно прикрепить не более 50 файлов.');
+      return;
+    }
+
+    try {
+      const metadata: MaterialFile[] = [];
+      const knownNames = new Set(files.map((file) => normalizeFileName(file.name)));
+      const knownChecksums = new Set(files.flatMap((file) => file.checksum ? [file.checksum] : []));
+      const duplicateNames: string[] = [];
+      const duplicateContents: string[] = [];
+
+      for (const existing of files) {
+        if (existing.checksum) continue;
+        const blob = await readMaterialFile(existing.id);
+        const checksum = blob ? await calculateChecksum(blob) : null;
+        if (checksum) knownChecksums.add(checksum);
+      }
+
+      for (const file of incoming) {
+        if (metadata.length >= available) break;
+        if (file.size > MAX_FILE_SIZE) {
+          toast.error(`Файл «${file.name}» превышает лимит 50 МБ.`);
+          continue;
+        }
+
+        const normalizedName = normalizeFileName(file.name);
+        if (knownNames.has(normalizedName)) {
+          duplicateNames.push(file.name);
+          continue;
+        }
+
+        const checksum = await calculateChecksum(file);
+        if (checksum && knownChecksums.has(checksum)) {
+          duplicateContents.push(file.name);
+          continue;
+        }
+
+        const id = crypto.randomUUID();
+        await saveMaterialFile(id, file);
+        metadata.push({ id, name: file.name, type: file.type, size: file.size, createdAt: new Date().toISOString(), ...(checksum ? { checksum } : {}) });
+        knownNames.add(normalizedName);
+        if (checksum) knownChecksums.add(checksum);
+      }
+
+      if (metadata.length) onChange([...files, ...metadata]);
+      if (duplicateNames.length) toast.info(`Пропущены файлы с одинаковым именем: ${duplicateNames.join(', ')}`);
+      if (duplicateContents.length) toast.info(`Пропущены файлы с одинаковым содержимым: ${duplicateContents.join(', ')}`);
+      const processed = metadata.length + duplicateNames.length + duplicateContents.length;
+      if (incoming.length > processed) toast.info(`Достигнут лимит: к материалу можно прикрепить до ${MAX_FILES} файлов.`);
+    } catch {
+      toast.error('Не удалось сохранить выбранные файлы в браузере.');
+    }
+  }
+
+  function handleInput(event: ChangeEvent<HTMLInputElement>) {
+    if (event.target.files) void addFiles(event.target.files);
+    event.target.value = '';
+  }
+
+  function handleDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    void addFiles(event.dataTransfer.files);
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <label onDragOver={(event) => event.preventDefault()} onDrop={handleDrop}
+        className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-slate-700 p-5 text-center transition hover:border-blue-500 hover:bg-blue-500/5">
+        <FaPaperclip className="text-blue-400" />
+        <span className="text-sm font-medium">Прикрепить файлы</span>
+        <span className="text-xs text-gray-400">Перетащите сюда или выберите на компьютере · до 50 файлов · до 50 МБ каждый</span>
+        <input className="sr-only" type="file" multiple onChange={handleInput} />
+      </label>
+
+      {files.length > 0 && <div className="scrollbar-styled grid min-h-0 flex-1 gap-2 overflow-y-auto overscroll-contain pr-1">
+        {files.map((file) => <div key={file.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-dashed border-slate-700 p-2.5">
+          <FileTypeIcon file={file} size={18} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm" title={file.name}>{file.name}</p>
+            <p className="text-xs text-gray-500">{formatFileSize(file.size)}</p>
+          </div>
+          <IconButton size="sm" variant="dangerGhost" ariaLabel={`Убрать файл ${file.name}`} icon={<FaTrash />}
+            onClick={() => onChange(files.filter((item) => item.id !== file.id))} />
+        </div>)}
+      </div>}
+
+      {files.length > 0 && <Button size="sm" variant="ghost" onClick={() => onChange([])}>Убрать все файлы</Button>}
+    </div>
+  );
+}
+
+function normalizeFileName(name: string) {
+  return name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU');
+}
+
+async function calculateChecksum(blob: Blob): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null;
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} КБ`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
+}

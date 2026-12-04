@@ -1,4 +1,4 @@
-import type { PlanContentOrderItem, PlanWidgetType, UserPlanData, PlanTask, PlanWidget } from './planSchema';
+import type { MaterialFile, PlanContentOrderItem, PlanWidgetType, UserPlanData, PlanTask, PlanWidget } from './planSchema';
 
 export type EditScope = 'all' | 'day';
 
@@ -9,10 +9,11 @@ export type TaskInput = {
   required?: boolean;
   scheduledTime?: string;
   target?: number;
+  files?: MaterialFile[];
 };
 
 export type TaskUpdate = Partial<
-  Pick<PlanTask, 'title' | 'durationMin' | 'xp' | 'required' | 'scheduledTime' | 'target'>
+  Pick<PlanTask, 'title' | 'durationMin' | 'xp' | 'required' | 'scheduledTime' | 'target' | 'files'>
 >;
 
 export type WidgetUpdate = Partial<Pick<PlanWidget, 'enabled' | 'goal'>>;

@@ -42,6 +42,7 @@ function createStarterDay(day: number): PlanDay {
       xp: 5,
       required: true,
       groupId: STARTER_GROUP_ID,
+      files: [],
     }],
     widgets: [],
     contentOrder: [{ type: 'group', id: STARTER_GROUP_ID }],
@@ -354,6 +355,7 @@ export function createTask(
     xp: input.xp ?? 5,
     required: input.required ?? true,
     groupId,
+    files: input.files ?? [],
     ...(input.scheduledTime ? { scheduledTime: input.scheduledTime } : {}),
   };
 }

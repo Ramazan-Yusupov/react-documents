@@ -1,7 +1,8 @@
 import { useState } from 'react';
 
 import { usePlanStore } from '@/entities/plan';
-import type { EditScope, PlanTask } from '@/entities/plan';
+import type { MaterialFile, PlanTask } from '@/entities/plan';
+import { MaterialFilePicker } from '@/features/material-files';
 import { Button, IconButton, Input, Modal } from '@/shared/ui';
 import { FaPen, FaPlus, FaTrash } from 'react-icons/fa6';
 
@@ -21,7 +22,6 @@ interface TaskEditorProps {
 
 export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenChange, hideTrigger = false }: TaskEditorProps) {
   const addTask = usePlanStore((state) => state.addTask);
-  const addTaskToAllDaysWithGroup = usePlanStore((state) => state.addTaskToAllDaysWithGroup);
   const updateTask = usePlanStore((state) => state.updateTask);
   const deleteTask = usePlanStore((state) => state.deleteTask);
   const currentDay = usePlanStore(
@@ -30,6 +30,7 @@ export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenC
 
   const [mode, setMode] = useState<EditorMode>(null);
   const [title, setTitle] = useState(task?.title ?? '');
+  const [files, setFiles] = useState<MaterialFile[]>(task?.files ?? []);
   const [error, setError] = useState('');
   const taskGroupId = groupId ?? null;
   const materialCount = currentDay?.tasks.filter((item) => item.groupId === taskGroupId).length ?? 0;
@@ -39,6 +40,7 @@ export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenC
   function close() {
     setMode(null);
     setTitle(task?.title ?? '');
+    setFiles(task?.files ?? []);
     setError('');
     onOpenChange?.(false);
   }
@@ -49,13 +51,11 @@ export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenC
     return value;
   }
 
-  function handleAdd(scope: EditScope) {
+  function handleAdd() {
     const value = getTitle();
     if (!value) return;
-    const input = { title: value };
-    const result = scope === 'all' && groupId
-      ? addTaskToAllDaysWithGroup(day, groupId, input)
-      : addTask(day, taskGroupId, input, scope);
+    const input = { title: value, files };
+    const result = addTask(day, taskGroupId, input, 'day');
     if (!result) {
       setError('Не удалось добавить материал. Проверьте лимит элементов в карточке.');
       return;
@@ -64,29 +64,30 @@ export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenC
     onFinishCreation?.();
   }
 
-  function handleUpdate(scope: EditScope) {
+  function handleUpdate() {
     const value = getTitle();
     if (!task || !value) return;
-    updateTask(day, task.id, { title: value }, scope);
+    updateTask(day, task.id, { title: value, files }, 'day');
     close();
   }
 
-  function handleDelete(scope: EditScope) {
+  function handleDelete() {
     if (!task) return;
-    deleteTask(day, task.id, scope);
+    deleteTask(day, task.id, 'day');
     close();
   }
 
   const titleField = <Input label="Название материала" placeholder="Например, Документы по участку №12"
     value={title} onChange={(event) => { setTitle(event.target.value); setError(''); }} maxLength={120} autoFocus />;
   const errorMessage = error ? <p role="alert" className="text-sm text-red-400">{error}</p> : null;
+  const filePicker = <MaterialFilePicker files={files} onChange={setFiles} />;
 
   if (onFinishCreation && !task) return <>
-    {titleField}{errorMessage}
-    <CreationPreview day={day} onAdd={() => handleAdd('day')} onCancel={onFinishCreation}
+    {titleField}{filePicker}{errorMessage}
+    <CreationPreview day={day} onAdd={handleAdd} onCancel={onFinishCreation}
       disabled={!title.trim() || isLimitReached}>
       <p>{title.trim() || 'Новый материал'}</p>
-      <p className="text-sm text-gray-400">Файлы можно будет прикрепить на следующем этапе.</p>
+      <p className="text-sm text-gray-400">Прикреплено файлов: {files.length}</p>
     </CreationPreview>
   </>;
 
@@ -95,38 +96,33 @@ export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenC
       disabled={isLimitReached} onClick={() => setMode('add')}>
       {groupId ? (isLimitReached ? 'Лимит материалов достигнут' : `Добавить материал (${materialCount}/10)`) : 'Добавить отдельный материал'}
     </Button>}
-    <Modal open={isAddOpen} onClose={close} title="Новый материал" size="md">
-      {titleField}{errorMessage}
-      <p className="text-sm text-gray-400">Где создать материал?</p>
-      <div className="flex flex-col gap-2">
-        <Button variant="primary" fullWidth disabled={!title.trim()} onClick={() => handleAdd('day')}>Только день {day}</Button>
-        <Button variant="outline" fullWidth disabled={!title.trim()} onClick={() => handleAdd('all')}>Во всех днях</Button>
+    <Modal open={isAddOpen} onClose={close} title="Новый материал" size="md" bodyClassName="overflow-hidden"
+      footer={<div className="flex w-full flex-col gap-2">
+        <Button variant="primary" fullWidth disabled={!title.trim()} onClick={handleAdd}>Создать материал</Button>
         <Button variant="ghost" fullWidth onClick={close}>Отмена</Button>
-      </div>
+      </div>}>
+      {titleField}{filePicker}{errorMessage}
     </Modal>
   </>;
 
   return <>
     <div className="flex shrink-0 items-center gap-1">
       <IconButton size="sm" variant="ghost" ariaLabel={`Редактировать материал ${task.title}`} icon={<FaPen />}
-        onClick={() => { setTitle(task.title); setMode('edit'); }} />
+        onClick={() => { setTitle(task.title); setFiles(task.files); setMode('edit'); }} />
       <IconButton size="sm" variant="dangerGhost" ariaLabel={`Удалить материал ${task.title}`} icon={<FaTrash />}
         onClick={() => setMode('delete')} />
     </div>
-    <Modal open={mode === 'edit'} onClose={close} title="Редактировать материал" size="md">
-      {titleField}{errorMessage}
-      <p className="text-sm text-gray-400">Где применить изменения?</p>
-      <div className="flex flex-col gap-2">
-        <Button variant="primary" fullWidth disabled={!title.trim()} onClick={() => handleUpdate('day')}>Только день {day}</Button>
-        <Button variant="outline" fullWidth disabled={!title.trim()} onClick={() => handleUpdate('all')}>Во всех днях</Button>
+    <Modal open={mode === 'edit'} onClose={close} title="Редактировать материал" size="md" bodyClassName="overflow-hidden"
+      footer={<div className="flex w-full flex-col gap-2">
+        <Button variant="primary" fullWidth disabled={!title.trim()} onClick={handleUpdate}>Сохранить изменения</Button>
         <Button variant="ghost" fullWidth onClick={close}>Отмена</Button>
-      </div>
+      </div>}>
+      {titleField}{filePicker}{errorMessage}
     </Modal>
     <Modal open={mode === 'delete'} onClose={close} title="Удалить материал?">
-      <p className="text-sm text-gray-300">Материал «{task.title}» будет удалён из выбранной области.</p>
+      <p className="text-sm text-gray-300">Материал «{task.title}» будет удалён из дня {day}.</p>
       <div className="flex flex-col gap-2">
-        <Button variant="danger" fullWidth onClick={() => handleDelete('day')}>Только день {day}</Button>
-        <Button variant="dangerOutline" fullWidth onClick={() => handleDelete('all')}>Во всех днях</Button>
+        <Button variant="danger" fullWidth onClick={handleDelete}>Удалить материал</Button>
         <Button variant="ghost" fullWidth onClick={close}>Отмена</Button>
       </div>
     </Modal>

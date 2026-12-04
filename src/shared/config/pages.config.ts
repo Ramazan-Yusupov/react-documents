@@ -3,4 +3,5 @@ export const PAGES = {
   PROGRESS: '/progress',
   SETTINGS: '/settings',
   PROFILE: '/profile',
+  MATERIAL: (day: number, materialId: string) => `/day/${day}/material/${encodeURIComponent(materialId)}`,
 } as const;

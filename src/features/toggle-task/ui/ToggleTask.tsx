@@ -3,9 +3,10 @@ import { isTaskComplete, useProgressStore } from '@/entities/progress';
 
 interface ToggleTaskProps {
   task: PlanTask;
+  day: number;
 }
 
-export function ToggleTask({ task }: ToggleTaskProps) {
+export function ToggleTask({ task, day }: ToggleTaskProps) {
   const checked = useProgressStore((state) => isTaskComplete(task, state));
   const toggleTask = useProgressStore((state) => state.toggleTask);
 
@@ -13,5 +14,5 @@ export function ToggleTask({ task }: ToggleTaskProps) {
     toggleTask(task.id);
   };
 
-  return <TaskRow task={task} checked={checked} onToggle={handleToggle} />;
+  return <TaskRow task={task} day={day} checked={checked} onToggle={handleToggle} />;
 }

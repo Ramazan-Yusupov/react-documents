@@ -5,6 +5,7 @@ export type { EditScope } from './model/planStore';
 export type {
   PlanContentOrderItem,
   PlanGroup,
+  MaterialFile,
   PlanTask,
   PlanWidget,
   PlanWidgetType,

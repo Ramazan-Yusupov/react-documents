@@ -1,4 +1,5 @@
 import { cn } from '@/shared/lib';
+import { createPortal } from 'react-dom';
 import { FaXmark } from 'react-icons/fa6';
 import { IconButton } from '../Buttons/IconButton';
 import { type ToastTone, useToastStore } from './toast.store';
@@ -14,10 +15,12 @@ export function Toaster() {
   const toasts = useToastStore((state) => state.toasts);
   const dismiss = useToastStore((state) => state.dismiss);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       aria-live="polite"
-      className="pointer-events-none fixed bottom-20 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 flex-col gap-2 md:bottom-6"
+      className="pointer-events-none fixed bottom-20 right-4 z-[200] flex w-[calc(100%-2rem)] max-w-sm flex-col items-end gap-2 md:bottom-6 md:right-6"
     >
       {toasts.map((item) => (
         <div
@@ -39,6 +42,7 @@ export function Toaster() {
           />
         </div>
       ))}
-    </div>
+    </div>,
+    document.body,
   );
 }
