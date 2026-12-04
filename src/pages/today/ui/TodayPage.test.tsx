@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+
+import { createInitialProgress, useProgressStore } from '@/entities/progress';
+import { usePlanStore } from '@/entities/plan';
+import { todayISO } from '@/shared/lib';
+import { restore, snapshot, validateBackup } from '@/features/backup';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TodayPage } from './TodayPage';
+
+const renderDay1 = () => render(
+  <MemoryRouter initialEntries={['/?day=1']}>
+    <TodayPage />
+  </MemoryRouter>,
+);
+
+beforeEach(() => {
+  usePlanStore.getState().reset();
+  useProgressStore.setState({ ...createInitialProgress(), startDate: todayISO() });
+});
+
+afterEach(cleanup);
+
+describe('страница материалов', () => {
+  it('показывает первый день и стартовый материал', () => {
+    renderDay1();
+    expect(screen.getByText('День 1 из 30')).toBeTruthy();
+    expect(screen.getByText('Первый материал')).toBeTruthy();
+    expect(screen.getByText('Проверено материалов')).toBeTruthy();
+  });
+
+  it('checkbox сохраняет статус проверки материала', () => {
+    renderDay1();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Первый материал/ }));
+    expect(Object.keys(useProgressStore.getState().completed)).toHaveLength(1);
+    expect(screen.getByText('Материал проверен')).toBeTruthy();
+    expect(screen.getByText('1 из 1')).toBeTruthy();
+  });
+
+  it('создаёт отдельный материал без полей XP и таймера', () => {
+    renderDay1();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить карточку, заметку или материал' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать материал' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название материала' }), {
+      target: { value: 'Документы по участку №12' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Только день 1' }));
+    expect(screen.getByText('Документы по участку №12')).toBeTruthy();
+    expect(screen.queryByText(/XP/)).toBeNull();
+  });
+
+  it('сохраняет статусы проверки в резервной копии', () => {
+    renderDay1();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Первый материал/ }));
+    const backup = JSON.parse(JSON.stringify(snapshot()));
+    expect(validateBackup(backup)).toBe(true);
+    act(() => useProgressStore.getState().reset());
+    expect(useProgressStore.getState().completed).toEqual({});
+    act(() => restore(backup));
+    expect(Object.keys(useProgressStore.getState().completed)).toHaveLength(1);
+  });
+
+  it('сохраняет заметку при закрытии страницы', () => {
+    usePlanStore.getState().addWidget(1, 'day-notes', 'day');
+    const page = renderDay1();
+    fireEvent.click(screen.getByRole('button', { name: 'Редактировать заметки дня' }));
+    fireEvent.change(screen.getByLabelText('Текст заметки'), { target: { value: 'Важная запись' } });
+    page.unmount();
+    renderDay1();
+    expect(screen.getByText('Важная запись', { selector: 'p' })).toBeTruthy();
+  });
+});
