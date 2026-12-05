@@ -47,6 +47,10 @@ export function getAdminUsers(page = 1, revealCode?: string) {
   });
 }
 
+export function revealSuperadminNavigation(revealCode: string) {
+  return invoke<{ revealed: boolean }>({ action: 'reveal-navigation', revealCode });
+}
+
 export function getAuditLogs(targetUserId?: string, revealCode?: string) {
   return invoke<{ logs: AuditLog[]; selfRevealed: boolean }>({
     action: 'logs',

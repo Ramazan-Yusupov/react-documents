@@ -75,11 +75,13 @@ export function EmailAuthForm({
           setPassword('');
         }
       } else {
-        const { error } = await auth.signInWithPassword({ email: address, password });
-        if (error?.code === 'email_not_confirmed') {
-          setVerify(true);
-          setPassword('');
-        } else if (error) throw error;
+        const { error } = await auth.signInWithOtp({
+          email: address,
+          options: { ...options, shouldCreateUser: false },
+        });
+        if (error) throw error;
+        setVerify(true);
+        setPassword('');
       }
     });
   }
@@ -88,13 +90,15 @@ export function EmailAuthForm({
     <Modal
       open
       onClose={onClose}
-      title={verify ? 'Подтверждение почты' : register ? 'Регистрация' : 'Вход'}
+      title={verify ? 'Проверь электронную почту' : register ? 'Регистрация' : 'Безопасный вход'}
     >
       <form onSubmit={submit} className="flex min-w-0 flex-col gap-3">
         {verify ? (
           <>
             <p className="wrap-anywhere text-center text-sm text-gray-400">
-              Открой письмо на {email.trim()} и перейди по ссылке для подтверждения аккаунта.
+              {register
+                ? `Открой письмо на ${email.trim()} и перейди по ссылке для подтверждения аккаунта.`
+                : `Мы отправили ссылку для входа на ${email.trim()}. Сессия откроется только после перехода из письма.`}
             </p>
             {resent && (
               <p role="status" className="text-center">
@@ -109,11 +113,16 @@ export function EmailAuthForm({
                 void run(async () => {
                   if (!auth) return;
                   setResent(false);
-                  const { error } = await auth.resend({
-                    type: 'signup',
-                    email: email.trim(),
-                    options,
-                  });
+                  const { error } = register
+                    ? await auth.resend({
+                        type: 'signup',
+                        email: email.trim(),
+                        options,
+                      })
+                    : await auth.signInWithOtp({
+                        email: email.trim(),
+                        options: { ...options, shouldCreateUser: false },
+                      });
                   if (error) throw error;
                   setResent(true);
                 })
@@ -132,14 +141,22 @@ export function EmailAuthForm({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-            <Input
-              required
-              label="Пароль"
-              type="password"
-              autoComplete={register ? 'new-password' : 'current-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            {register && (
+              <Input
+                required
+                label="Пароль"
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            )}
+            {!register && (
+              <p className="text-center text-xs leading-relaxed text-gray-500">
+                Пароль не передаётся. Для каждого входа потребуется новая одноразовая ссылка из
+                письма.
+              </p>
+            )}
           </>
         )}
         {error && (
@@ -149,7 +166,7 @@ export function EmailAuthForm({
         )}
         {!verify && (
           <Button type="submit" variant="primary" disabled={busy}>
-            {register ? 'Зарегистрироваться' : 'Войти'}
+            {register ? 'Зарегистрироваться' : 'Отправить ссылку для входа'}
           </Button>
         )}
         <Button

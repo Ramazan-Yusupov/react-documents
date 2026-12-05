@@ -72,6 +72,10 @@ Deno.serve(async (request) => {
       Boolean(revealSecret) &&
       String(body.revealCode || '') === revealSecret;
 
+    if (action === 'reveal-navigation') {
+      return json({ revealed: selfRevealed });
+    }
+
     if (action === 'list') {
       const page = Math.max(1, Number(body.page) || 1);
       const perPage = Math.min(100, Math.max(1, Number(body.perPage) || 50));

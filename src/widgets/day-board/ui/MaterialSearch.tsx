@@ -3,8 +3,9 @@ import { FaFile, FaFolderOpen, FaMagnifyingGlass, FaNoteSticky, FaXmark } from '
 import { Link } from 'react-router-dom';
 
 import { usePlanStore } from '@/entities/plan';
+import { revealSuperadminNavigation } from '@/features/admin';
 import { PAGES } from '@/shared/config';
-import { IconButton, Input } from '@/shared/ui';
+import { IconButton, Input, toast } from '@/shared/ui';
 
 interface MaterialSearchProps {
   active: boolean;
@@ -14,10 +15,31 @@ interface MaterialSearchProps {
   onClose: () => void;
 }
 
-export function MaterialSearch({ active, query, onActivate, onQueryChange, onClose }: MaterialSearchProps) {
+export function MaterialSearch({
+  active,
+  query,
+  onActivate,
+  onQueryChange,
+  onClose,
+}: MaterialSearchProps) {
   const template = usePlanStore((state) => state.template);
   const dayOverrides = usePlanStore((state) => state.dayOverrides);
   const normalizedQuery = query.trim().toLocaleLowerCase('ru-RU');
+
+  const changeQuery = (value: string) => {
+    onQueryChange(value);
+    const possibleCode = value.trim();
+    if (possibleCode.length !== 4) return;
+    void revealSuperadminNavigation(possibleCode)
+      .then(({ revealed }) => {
+        if (!revealed) return;
+        window.dispatchEvent(new Event('superadmin-navigation-revealed'));
+        onQueryChange('');
+        onClose();
+        toast.success('Административный раздел открыт для текущей сессии.');
+      })
+      .catch(() => undefined);
+  };
 
   const results = useMemo(() => {
     if (!normalizedQuery) return [];
@@ -35,19 +57,22 @@ export function MaterialSearch({ active, query, onActivate, onQueryChange, onClo
 
         if (!titleMatches && matchingFiles.length === 0) return [];
 
-        return [{
-          type: 'material' as const,
-          day: day.day,
-          material,
-          groupTitle: material.groupId
-            ? day.groups.find((group) => group.id === material.groupId)?.title
-            : undefined,
-          titleMatches,
-          matchingFiles,
-        }];
+        return [
+          {
+            type: 'material' as const,
+            day: day.day,
+            material,
+            groupTitle: material.groupId
+              ? day.groups.find((group) => group.id === material.groupId)?.title
+              : undefined,
+            titleMatches,
+            matchingFiles,
+          },
+        ];
       });
       const widgetResults = day.widgets.flatMap((widget) => {
-        const searchableText = widget.type === 'day-notes' ? widget.notes : widget.goal?.title ?? '';
+        const searchableText =
+          widget.type === 'day-notes' ? widget.notes : (widget.goal?.title ?? '');
         if (!searchableText.toLocaleLowerCase('ru-RU').includes(normalizedQuery)) return [];
         return [{ type: 'widget' as const, day: day.day, widget, text: searchableText }];
       });
@@ -56,66 +81,122 @@ export function MaterialSearch({ active, query, onActivate, onQueryChange, onClo
     });
   }, [dayOverrides, normalizedQuery, template.days]);
 
-  return <>
-    <div className="flex items-center gap-2">
-      <Input aria-label="Поиск по всем дням" placeholder="Поиск карточек, материалов, заметок и файлов..."
-        value={query} onFocus={onActivate} onChange={(event) => onQueryChange(event.target.value)}
-        onClear={() => onQueryChange('')} iconLeft={<FaMagnifyingGlass size={14} />}
-        wrapperClassName="min-w-0 flex-1" />
-      {active && <IconButton size="md" variant="ghost" ariaLabel="Закрыть поиск"
-        icon={<FaXmark />} onClick={onClose} />}
-    </div>
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label="Поиск по всем дням"
+          placeholder="Поиск карточек, материалов, заметок и файлов..."
+          value={query}
+          onFocus={onActivate}
+          onChange={(event) => changeQuery(event.target.value)}
+          onClear={() => onQueryChange('')}
+          iconLeft={<FaMagnifyingGlass size={14} />}
+          wrapperClassName="min-w-0 flex-1"
+        />
+        {active && (
+          <IconButton
+            size="md"
+            variant="ghost"
+            ariaLabel="Закрыть поиск"
+            icon={<FaXmark />}
+            onClick={onClose}
+          />
+        )}
+      </div>
 
-    {active && <div className="min-h-64 flex-1 overflow-y-auto pr-1 scrollbar-styled">
-      {!normalizedQuery && <SearchMessage>Введите текст для поиска по всем дням.</SearchMessage>}
-      {normalizedQuery && results.length === 0 && <SearchMessage>Совпадений не найдено.</SearchMessage>}
+      {active && (
+        <div className="min-h-64 flex-1 overflow-y-auto pr-1 scrollbar-styled">
+          {!normalizedQuery && (
+            <SearchMessage>Введите текст для поиска по всем дням.</SearchMessage>
+          )}
+          {normalizedQuery && results.length === 0 && (
+            <SearchMessage>Совпадений не найдено.</SearchMessage>
+          )}
 
-      {results.length > 0 && <div className="space-y-2">
-        <p className="text-xs text-gray-500">Найдено результатов: {results.length}</p>
-        {results.map((result) => {
-          if (result.type === 'group') {
-            return <SearchLink key={`group-${result.day}-${result.group.id}`}
-              to={dayTarget(result.day, 'group', result.group.id)} onClick={onClose}
-              icon={<FaFolderOpen />} title={result.group.title} day={result.day} label="Карточка" />;
-          }
+          {results.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs text-gray-500">Найдено результатов: {results.length}</p>
+              {results.map((result) => {
+                if (result.type === 'group') {
+                  return (
+                    <SearchLink
+                      key={`group-${result.day}-${result.group.id}`}
+                      to={dayTarget(result.day, 'group', result.group.id)}
+                      onClick={onClose}
+                      icon={<FaFolderOpen />}
+                      title={result.group.title}
+                      day={result.day}
+                      label="Карточка"
+                    />
+                  );
+                }
 
-          if (result.type === 'widget') {
-            return <SearchLink key={`widget-${result.day}-${result.widget.id}`}
-              to={dayTarget(result.day, 'widget', result.widget.id)} onClick={onClose}
-              icon={<FaNoteSticky />} title={result.widget.type === 'day-notes' ? 'Заметка дня' : 'Цель дня'}
-              day={result.day} label={result.text} />;
-          }
+                if (result.type === 'widget') {
+                  return (
+                    <SearchLink
+                      key={`widget-${result.day}-${result.widget.id}`}
+                      to={dayTarget(result.day, 'widget', result.widget.id)}
+                      onClick={onClose}
+                      icon={<FaNoteSticky />}
+                      title={result.widget.type === 'day-notes' ? 'Заметка дня' : 'Цель дня'}
+                      day={result.day}
+                      label={result.text}
+                    />
+                  );
+                }
 
-          return <div key={`material-${result.day}-${result.material.id}`}
-            className="rounded-xl border border-dashed border-slate-700 p-3">
-            <div className="flex items-start justify-between gap-3">
-              <Link to={dayTarget(result.day, 'task', result.material.id)} onClick={onClose}
-                className="min-w-0 truncate text-sm font-medium text-slate-100 hover:text-yellow-300">
-                {result.material.title}
-              </Link>
-              <span className="shrink-0 text-xs text-blue-300">День {result.day}</span>
+                return (
+                  <div
+                    key={`material-${result.day}-${result.material.id}`}
+                    className="rounded-xl border border-dashed border-slate-700 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <Link
+                        to={dayTarget(result.day, 'task', result.material.id)}
+                        onClick={onClose}
+                        className="min-w-0 truncate text-sm font-medium text-slate-100 hover:text-yellow-300"
+                      >
+                        {result.material.title}
+                      </Link>
+                      <span className="shrink-0 text-xs text-blue-300">День {result.day}</span>
+                    </div>
+                    <p className="mt-1 truncate text-xs text-gray-500">
+                      {result.groupTitle ? `Карточка «${result.groupTitle}»` : 'Отдельный материал'}
+                    </p>
+                    {result.titleMatches && (
+                      <Link
+                        to={dayTarget(result.day, 'task', result.material.id)}
+                        onClick={onClose}
+                        className="mt-2 block rounded-lg px-2 py-1.5 text-xs text-gray-300 hover:bg-yellow-400/10 hover:text-yellow-200"
+                      >
+                        Перейти к материалу
+                      </Link>
+                    )}
+                    {result.matchingFiles.length > 0 && (
+                      <div className="mt-2 grid gap-1">
+                        {result.matchingFiles.map((file) => (
+                          <Link
+                            key={file.id}
+                            to={`${PAGES.MATERIAL(result.day, result.material.id)}?file=${encodeURIComponent(file.id)}&highlight=1`}
+                            onClick={onClose}
+                            className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-gray-400 transition hover:bg-yellow-400/10 hover:text-yellow-200"
+                          >
+                            <FaFile className="shrink-0" size={11} />
+                            <span className="truncate">{file.name}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-            <p className="mt-1 truncate text-xs text-gray-500">
-              {result.groupTitle ? `Карточка «${result.groupTitle}»` : 'Отдельный материал'}
-            </p>
-            {result.titleMatches && <Link to={dayTarget(result.day, 'task', result.material.id)} onClick={onClose}
-              className="mt-2 block rounded-lg px-2 py-1.5 text-xs text-gray-300 hover:bg-yellow-400/10 hover:text-yellow-200">
-              Перейти к материалу
-            </Link>}
-            {result.matchingFiles.length > 0 && <div className="mt-2 grid gap-1">
-              {result.matchingFiles.map((file) => <Link key={file.id}
-                to={`${PAGES.MATERIAL(result.day, result.material.id)}?file=${encodeURIComponent(file.id)}&highlight=1`}
-                onClick={onClose}
-                className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-gray-400 transition hover:bg-yellow-400/10 hover:text-yellow-200">
-                <FaFile className="shrink-0" size={11} />
-                <span className="truncate">{file.name}</span>
-              </Link>)}
-            </div>}
-          </div>;
-        })}
-      </div>}
-    </div>}
-  </>;
+          )}
+        </div>
+      )}
+    </>
+  );
 }
 
 function dayTarget(day: number, type: 'group' | 'task' | 'widget', id: string) {
@@ -123,18 +204,42 @@ function dayTarget(day: number, type: 'group' | 'task' | 'widget', id: string) {
 }
 
 function SearchMessage({ children }: { children: string }) {
-  return <div className="flex min-h-64 items-center justify-center px-6 text-center text-sm text-gray-500">{children}</div>;
+  return (
+    <div className="flex min-h-64 items-center justify-center px-6 text-center text-sm text-gray-500">
+      {children}
+    </div>
+  );
 }
 
-function SearchLink({ to, onClick, icon, title, day, label }: {
-  to: string; onClick: () => void; icon: ReactNode; title: string; day: number; label: string;
+function SearchLink({
+  to,
+  onClick,
+  icon,
+  title,
+  day,
+  label,
+}: {
+  to: string;
+  onClick: () => void;
+  icon: ReactNode;
+  title: string;
+  day: number;
+  label: string;
 }) {
-  return <Link to={to} onClick={onClick}
-    className="block rounded-xl border border-dashed border-slate-700 p-3 transition hover:border-yellow-400 hover:bg-yellow-400/5">
-    <div className="flex items-start justify-between gap-3">
-      <span className="flex min-w-0 items-center gap-2 truncate text-sm font-medium text-slate-100">{icon}{title}</span>
-      <span className="shrink-0 text-xs text-blue-300">День {day}</span>
-    </div>
-    <p className="mt-1 line-clamp-2 text-xs text-gray-500">{label}</p>
-  </Link>;
+  return (
+    <Link
+      to={to}
+      onClick={onClick}
+      className="block rounded-xl border border-dashed border-slate-700 p-3 transition hover:border-yellow-400 hover:bg-yellow-400/5"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <span className="flex min-w-0 items-center gap-2 truncate text-sm font-medium text-slate-100">
+          {icon}
+          {title}
+        </span>
+        <span className="shrink-0 text-xs text-blue-300">День {day}</span>
+      </div>
+      <p className="mt-1 line-clamp-2 text-xs text-gray-500">{label}</p>
+    </Link>
+  );
 }

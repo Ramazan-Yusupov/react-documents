@@ -1,7 +1,7 @@
 import { PAGES } from '@/shared/config';
 import { cn } from '@/shared/lib';
-import { AccountAvatar, useUserRole } from '@/features/account';
-import type { ReactNode } from 'react';
+import { AccountAvatar, useAccount, useUserRole } from '@/features/account';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   FaArrowRightArrowLeft,
   FaChartLine,
@@ -27,8 +27,19 @@ const ITEMS: NavItem[] = [
 /** Общая шапка с навигацией и профилем пользователя. */
 export function Navigation() {
   const access = useUserRole();
+  const account = useAccount();
+  const accountSessionKey = account ? `${account.id}:${account.last_sign_in_at ?? ''}` : '';
+  const [revealedSessionKey, setRevealedSessionKey] = useState('');
+
+  useEffect(() => {
+    const reveal = () => setRevealedSessionKey(accountSessionKey);
+    window.addEventListener('superadmin-navigation-revealed', reveal);
+    return () => window.removeEventListener('superadmin-navigation-revealed', reveal);
+  }, [accountSessionKey]);
+
   const items =
-    access.role === 'admin' || access.role === 'superadmin'
+    access.role === 'admin' ||
+    (access.role === 'superadmin' && revealedSessionKey === accountSessionKey)
       ? [...ITEMS, { to: PAGES.ADMIN, label: 'Админ', icon: <FaUserShield /> }]
       : ITEMS;
   return (
