@@ -21,8 +21,8 @@ export function GroupContentItem({ day, group, tasks, highlightTarget }: GroupCo
   const [materialsExpanded, setMaterialsExpanded] = useState(false);
   const hasHiddenMaterials = tasks.length > COLLAPSED_MATERIALS_COUNT;
   const sortedTasks = [...tasks].sort((first, second) => {
-    const firstHasFiles = first.files.length > 0;
-    const secondHasFiles = second.files.length > 0;
+    const firstHasFiles = (first.files?.length ?? 0) > 0;
+    const secondHasFiles = (second.files?.length ?? 0) > 0;
 
     return Number(secondHasFiles) - Number(firstHasFiles);
   });

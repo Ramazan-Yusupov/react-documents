@@ -108,7 +108,7 @@ export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenC
   return <>
     <div className="flex shrink-0 items-center gap-1">
       <IconButton size="sm" variant="ghost" ariaLabel={`Редактировать материал ${task.title}`} icon={<FaPen />}
-        onClick={() => { setTitle(task.title); setFiles(task.files); setMode('edit'); }} />
+        onClick={() => { setTitle(task.title); setFiles(task.files ?? []); setMode('edit'); }} />
       <IconButton size="sm" variant="dangerGhost" ariaLabel={`Удалить материал ${task.title}`} icon={<FaTrash />}
         onClick={() => setMode('delete')} />
     </div>

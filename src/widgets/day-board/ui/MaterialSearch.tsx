@@ -29,7 +29,7 @@ export function MaterialSearch({ active, query, onActivate, onQueryChange, onClo
         .map((group) => ({ type: 'group' as const, day: day.day, group }));
       const materialResults = day.tasks.flatMap((material) => {
         const titleMatches = material.title.toLocaleLowerCase('ru-RU').includes(normalizedQuery);
-        const matchingFiles = material.files.filter((file) =>
+        const matchingFiles = (material.files ?? []).filter((file) =>
           file.name.toLocaleLowerCase('ru-RU').includes(normalizedQuery),
         );
 

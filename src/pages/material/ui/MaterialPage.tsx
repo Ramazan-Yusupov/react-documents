@@ -14,31 +14,32 @@ export function MaterialPage() {
   const dayNumber = Number(params.day);
   const planDay = usePlanStore((state) => state.dayOverrides[String(dayNumber)] ?? state.template.days.find((item) => item.day === dayNumber));
   const material = planDay?.tasks.find((item) => item.id === params.materialId);
+  const materialFiles = material?.files ?? [];
   const group = material ? planDay?.groups.find((item) => item.id === material.groupId) : undefined;
   const completed = useProgressStore((state) => state.completed);
   const toggleTask = useProgressStore((state) => state.toggleTask);
   const checked = material ? isTaskComplete(material, { completed, quantities: {} }) : false;
   const requestedFileId = searchParams.get('file') ?? '';
   const highlightRequestedFile = searchParams.get('highlight') === '1';
-  const initialFileId = material?.files.some((file) => file.id === requestedFileId)
+  const initialFileId = materialFiles.some((file) => file.id === requestedFileId)
     ? requestedFileId
-    : material?.files[0]?.id ?? '';
+    : materialFiles[0]?.id ?? '';
   const [selection, setSelection] = useState({ materialId: params.materialId, fileId: initialFileId });
   const selectedId = selection.materialId === params.materialId ? selection.fileId : initialFileId;
   const setSelectedId = (fileId: string) => setSelection({ materialId: params.materialId, fileId });
   const [fileQuery, setFileQuery] = useState('');
   const fileListRef = useRef<HTMLDivElement>(null);
-  const selectedFile = material?.files.find((item) => item.id === selectedId) ?? material?.files[0];
-  const selectedIndex = selectedFile ? material?.files.findIndex((item) => item.id === selectedFile.id) ?? -1 : -1;
+  const selectedFile = materialFiles.find((item) => item.id === selectedId) ?? materialFiles[0];
+  const selectedIndex = selectedFile ? materialFiles.findIndex((item) => item.id === selectedFile.id) : -1;
   const normalizedQuery = fileQuery.trim().toLocaleLowerCase('ru-RU');
-  const filteredFiles = material?.files
+  const filteredFiles = materialFiles
     .map((file, index) => ({ file, index }))
     .filter(({ file }) => file.name.toLocaleLowerCase('ru-RU').includes(normalizedQuery)) ?? [];
 
   function selectOffset(offset: number) {
-    if (!material?.files.length || selectedIndex < 0) return;
-    const nextIndex = Math.min(Math.max(selectedIndex + offset, 0), material.files.length - 1);
-    setSelectedId(material.files[nextIndex]!.id);
+    if (!materialFiles.length || selectedIndex < 0) return;
+    const nextIndex = Math.min(Math.max(selectedIndex + offset, 0), materialFiles.length - 1);
+    setSelectedId(materialFiles[nextIndex]!.id);
   }
 
   async function downloadFile(file: MaterialFile) {
@@ -86,7 +87,7 @@ export function MaterialPage() {
 
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <section className={`min-w-0 rounded-2xl border border-slate-700 bg-slate-950/60 p-3 sm:p-4 ${highlightRequestedFile && selectedFile?.id === requestedFileId ? 'search-target-highlight' : ''}`}>
-          {material.files.length > 0 && <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          {materialFiles.length > 0 && <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <p className="max-w-full truncate text-sm font-medium leading-none" title={selectedFile?.name}>{selectedFile?.name}</p>
@@ -99,17 +100,17 @@ export function MaterialPage() {
                   </span>;
                 })()}
               </div>
-              <p className="text-xs text-gray-500">Файл {selectedIndex + 1} из {material.files.length}</p>
+              <p className="text-xs text-gray-500">Файл {selectedIndex + 1} из {materialFiles.length}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {selectedFile && <Button size="sm" variant="outline" icon={<FaDownload />} onClick={() => void downloadFile(selectedFile)}>Скачать оригинал</Button>}
               <Button size="sm" variant="ghost" aria-label="Предыдущий файл" disabled={selectedIndex <= 0} onClick={() => selectOffset(-1)}><FaChevronLeft /></Button>
-              <Button size="sm" variant="ghost" aria-label="Следующий файл" disabled={selectedIndex >= material.files.length - 1} onClick={() => selectOffset(1)}><FaChevronRight /></Button>
+              <Button size="sm" variant="ghost" aria-label="Следующий файл" disabled={selectedIndex >= materialFiles.length - 1} onClick={() => selectOffset(1)}><FaChevronRight /></Button>
             </div>
           </div>}
 
           <div className="scrollbar-styled mb-4 flex gap-2 overflow-x-auto pb-2 lg:hidden">
-            {material.files.map((file, index) => <FileButton key={file.id} file={file} index={index}
+            {materialFiles.map((file, index) => <FileButton key={file.id} file={file} index={index}
               selected={selectedFile?.id === file.id} highlighted={highlightRequestedFile && requestedFileId === file.id}
               onSelect={() => setSelectedId(file.id)} compact />)}
           </div>
@@ -123,7 +124,7 @@ export function MaterialPage() {
           <div className="shrink-0 border-b border-white/10 p-3">
             <p className="font-medium">Прикреплённые файлы</p>
             <p className="mb-2 text-xs text-gray-500">
-              {normalizedQuery ? `${filteredFiles.length} найдено · ` : ''}{material.files.length} из 50
+              {normalizedQuery ? `${filteredFiles.length} найдено · ` : ''}{materialFiles.length} из 50
             </p>
             <Input
               aria-label="Поиск файлов по названию"
@@ -139,8 +140,8 @@ export function MaterialPage() {
             {filteredFiles.map(({ file, index }) => <FileButton key={file.id} file={file} index={index}
               selected={selectedFile?.id === file.id} highlighted={highlightRequestedFile && requestedFileId === file.id}
               onSelect={() => setSelectedId(file.id)} />)}
-            {!material.files.length && <p className="p-3 text-sm text-gray-500">Файлы не прикреплены.</p>}
-            {material.files.length > 0 && !filteredFiles.length && <p className="p-3 text-center text-sm text-gray-500">По вашему запросу файлов не найдено.</p>}
+            {!materialFiles.length && <p className="p-3 text-sm text-gray-500">Файлы не прикреплены.</p>}
+            {materialFiles.length > 0 && !filteredFiles.length && <p className="p-3 text-center text-sm text-gray-500">По вашему запросу файлов не найдено.</p>}
           </div>
         </aside>
       </div>

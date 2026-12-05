@@ -12,6 +12,8 @@ interface TaskRowProps {
 }
 
 export function TaskRow({ task, day, checked, onToggle }: TaskRowProps) {
+  const files = task.files ?? [];
+
   return (
     <div className="flex min-w-0 items-center gap-3">
       <button type="button" role="checkbox" aria-checked={checked}
@@ -25,7 +27,7 @@ export function TaskRow({ task, day, checked, onToggle }: TaskRowProps) {
         <span className={`block truncate text-sm ${checked ? 'text-gray-400' : 'text-slate-100'}`} title={task.title}>{task.title}</span>
         <span className="flex items-center gap-1 text-xs text-gray-500">
           <FaPaperclip size={10} />
-          {task.files.length ? `${task.files.length} файл${fileSuffix(task.files.length)}` : 'Файлы не прикреплены'}
+          {files.length ? `${files.length} файл${fileSuffix(files.length)}` : 'Файлы не прикреплены'}
         </span>
       </Link>
     </div>

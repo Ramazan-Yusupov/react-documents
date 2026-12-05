@@ -30,6 +30,22 @@ describe('страница материалов', () => {
     expect(screen.getByText('Проверено материалов')).toBeTruthy();
   });
 
+  it('не падает на старом материале без списка файлов', () => {
+    const template = usePlanStore.getState().template;
+    usePlanStore.setState({
+      template: {
+        ...template,
+        days: template.days.map((day) => day.day === 1 ? {
+          ...day,
+          tasks: day.tasks.map((task) => ({ ...task, files: undefined }) as never),
+        } : day),
+      },
+    });
+
+    renderDay1();
+    expect(screen.getByText('Файлы не прикреплены')).toBeTruthy();
+  });
+
   it('checkbox сохраняет статус проверки материала', () => {
     renderDay1();
     fireEvent.click(screen.getByRole('checkbox', { name: /Первый материал/ }));
