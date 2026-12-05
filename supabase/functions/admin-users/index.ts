@@ -81,6 +81,12 @@ Deno.serve(async (request) => {
       return json({ revealed: selfRevealed });
     }
 
+    if (action === 'stats') {
+      const { data, error } = await admin.rpc('admin_system_stats');
+      if (error) return json({ error: error.message }, 400);
+      return json({ stats: data });
+    }
+
     if (action === 'list') {
       const page = Math.max(1, Number(body.page) || 1);
       const perPage = Math.min(100, Math.max(1, Number(body.perPage) || 50));
@@ -94,6 +100,15 @@ Deno.serve(async (request) => {
             .in('user_id', ids)
         : { data: [] };
       const roleMap = new Map((roles ?? []).map((row) => [row.user_id, row]));
+      const { data: quotas } = ids.length
+        ? await admin
+            .from('account_quotas')
+            .select(
+              'user_id,material_storage_limit_bytes,max_file_size_bytes,monthly_conversion_limit',
+            )
+            .in('user_id', ids)
+        : { data: [] };
+      const quotaMap = new Map((quotas ?? []).map((row) => [row.user_id, row]));
       const visibleUsers = data.users.filter((user) => {
         const role = roleMap.get(user.id)?.role ?? 'user';
         if (role !== 'superadmin') return true;
@@ -109,6 +124,10 @@ Deno.serve(async (request) => {
           status: roleMap.get(user.id)?.status ?? 'active',
           bannedUntil: roleMap.get(user.id)?.banned_until ?? null,
           banReason: roleMap.get(user.id)?.ban_reason ?? null,
+          materialStorageLimitBytes:
+            quotaMap.get(user.id)?.material_storage_limit_bytes ?? 1_073_741_824,
+          maxFileSizeBytes: quotaMap.get(user.id)?.max_file_size_bytes ?? 52_428_800,
+          monthlyConversionLimit: quotaMap.get(user.id)?.monthly_conversion_limit ?? 20,
         })),
         page,
         total: data.total,
@@ -167,6 +186,47 @@ Deno.serve(async (request) => {
     }
     const { data: targetAuth } = await admin.auth.admin.getUserById(targetUserId);
     const targetEmail = targetAuth.user?.email ?? null;
+
+    if (action === 'set-quotas') {
+      const materialStorageLimitBytes = Number(body.materialStorageLimitBytes);
+      const maxFileSizeBytes = Number(body.maxFileSizeBytes);
+      const monthlyConversionLimit = Number(body.monthlyConversionLimit);
+      if (
+        !Number.isSafeInteger(materialStorageLimitBytes) ||
+        materialStorageLimitBytes < 52_428_800 ||
+        materialStorageLimitBytes > 1_099_511_627_776 ||
+        !Number.isSafeInteger(maxFileSizeBytes) ||
+        maxFileSizeBytes < 1_048_576 ||
+        maxFileSizeBytes > 524_288_000 ||
+        maxFileSizeBytes > materialStorageLimitBytes ||
+        !Number.isSafeInteger(monthlyConversionLimit) ||
+        monthlyConversionLimit < 0 ||
+        monthlyConversionLimit > 10_000
+      ) {
+        return json({ error: 'Указаны недопустимые лимиты.' }, 400);
+      }
+      const { data: previous } = await admin
+        .from('account_quotas')
+        .select('material_storage_limit_bytes,max_file_size_bytes,monthly_conversion_limit')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      const { error } = await admin.from('account_quotas').upsert({
+        user_id: targetUserId,
+        material_storage_limit_bytes: materialStorageLimitBytes,
+        max_file_size_bytes: maxFileSizeBytes,
+        monthly_conversion_limit: monthlyConversionLimit,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) return json({ error: error.message }, 400);
+      await writeAudit('user.quotas_changed', targetUserId, 'warning', {
+        target_email: targetEmail,
+        previous,
+        material_storage_limit_bytes: materialStorageLimitBytes,
+        max_file_size_bytes: maxFileSizeBytes,
+        monthly_conversion_limit: monthlyConversionLimit,
+      });
+      return json({ success: true });
+    }
 
     if (action === 'set-role') {
       if (actorAccess.role !== 'superadmin')

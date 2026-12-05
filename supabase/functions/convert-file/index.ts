@@ -166,6 +166,14 @@ Deno.serve(async (request) => {
     ) {
       return json({ error: 'Invalid conversion request' }, 400);
     }
+    const { data: usage, error: usageError } = await supabase.rpc('get_my_account_usage');
+    if (usageError || !usage) return json({ error: 'Не удалось проверить лимиты аккаунта.' }, 400);
+    if (inputSize > Number(usage.maxFileSizeBytes)) {
+      return json({ error: 'Файл превышает разрешённый размер аккаунта.' }, 413);
+    }
+    if (Number(usage.monthlyConversions) >= Number(usage.monthlyConversionLimit)) {
+      return json({ error: 'Месячный лимит серверных конвертаций исчерпан.' }, 429);
+    }
     const { data: signed, error: signedError } = await supabase.storage
       .from('conversion-files')
       .createSignedUrl(inputPath, 3600);

@@ -28,8 +28,10 @@ export async function startCloudConversion(file: File, outputFormat: string) {
       inputSize: file.size,
     },
   });
-  if (error || data?.error)
+  if (error || data?.error) {
+    await supabase.storage.from(bucket).remove([path]);
     throw new Error(data?.error || error?.message || 'Не удалось создать задание.');
+  }
   return data as { id: string; status: 'processing' };
 }
 

@@ -10,6 +10,9 @@ export interface AdminUser {
   status: 'active' | 'banned';
   bannedUntil: string | null;
   banReason: string | null;
+  materialStorageLimitBytes: number;
+  maxFileSizeBytes: number;
+  monthlyConversionLimit: number;
 }
 
 export interface AuditLog {
@@ -21,6 +24,28 @@ export interface AuditLog {
   request_id: string;
   details: Record<string, unknown>;
   created_at: string;
+}
+
+export interface AdminStats {
+  users: {
+    total: number;
+    active: number;
+    banned: number;
+    user: number;
+    admin: number;
+    superadmin: number;
+  };
+  files: { total: number; sizeBytes: number };
+  conversions: {
+    total: number;
+    queued: number;
+    processing: number;
+    finished: number;
+    error: number;
+    sizeBytes: number;
+  };
+  activity: { events24h: number; errors24h: number; activePlans7d: number };
+  generatedAt: string;
 }
 
 async function invoke<T>(body: Record<string, unknown>): Promise<T> {
@@ -51,6 +76,10 @@ export function revealSuperadminNavigation(revealCode: string) {
   return invoke<{ revealed: boolean }>({ action: 'reveal-navigation', revealCode });
 }
 
+export function getAdminStats() {
+  return invoke<{ stats: AdminStats }>({ action: 'stats' });
+}
+
 export function getAuditLogs(targetUserId?: string, revealCode?: string) {
   return invoke<{ logs: AuditLog[]; selfRevealed: boolean }>({
     action: 'logs',
@@ -61,6 +90,17 @@ export function getAuditLogs(targetUserId?: string, revealCode?: string) {
 
 export function setAdminUserRole(targetUserId: string, role: 'user' | 'admin') {
   return invoke<{ success: true }>({ action: 'set-role', targetUserId, role });
+}
+
+export function setAdminUserQuotas(
+  targetUserId: string,
+  quotas: {
+    materialStorageLimitBytes: number;
+    maxFileSizeBytes: number;
+    monthlyConversionLimit: number;
+  },
+) {
+  return invoke<{ success: true }>({ action: 'set-quotas', targetUserId, ...quotas });
 }
 
 export function banAdminUser(targetUserId: string, reason: string, days: number) {

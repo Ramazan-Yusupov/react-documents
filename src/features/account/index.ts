@@ -1,5 +1,6 @@
 export { AccountAvatar } from './AccountAvatar';
 export { AccountWorkspace } from './AccountWorkspace';
+export { AccountUsage } from './AccountUsage';
 export { ProfileAccount } from './ProfileAccount';
 export { ProfileEditor } from './ProfileEditor';
 export { useAccount } from './useAccount';

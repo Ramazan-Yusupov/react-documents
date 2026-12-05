@@ -1,5 +1,6 @@
 import {
   AccountAvatar,
+  AccountUsage,
   ProfileAccount,
   ProfileEditor,
   useAccount,
@@ -33,6 +34,7 @@ export default function ProfilePage() {
           </div>
         </Card>
         {account && <ProfileEditor />}
+        {account && <AccountUsage />}
       </ProfileAccount>
     </section>
   );

@@ -14,7 +14,10 @@ type FileContext = {
 export async function syncMaterialFiles(day: number, materialId: string, files: MaterialFile[]) {
   const userId = await getCurrentUserId();
   if (!userId || !files.length) return;
-  await uploadFiles(userId, files.map((file) => ({ day, materialId, file })));
+  await uploadFiles(
+    userId,
+    files.map((file) => ({ day, materialId, file })),
+  );
 }
 
 export async function syncPlanMaterialFiles(userId: string, plan: UserPlanData) {
@@ -24,7 +27,8 @@ export async function syncPlanMaterialFiles(userId: string, plan: UserPlanData) 
   for (const day of days) {
     for (const material of day.tasks) {
       for (const file of material.files ?? []) {
-        if (!contexts.has(file.id)) contexts.set(file.id, { day: day.day, materialId: material.id, file });
+        if (!contexts.has(file.id))
+          contexts.set(file.id, { day: day.day, materialId: material.id, file });
       }
     }
   }
@@ -46,24 +50,26 @@ export async function downloadCloudMaterialFile(id: string): Promise<Blob | null
   const { data, error } = await supabase.storage.from(BUCKET).download(row.storage_path);
   if (error || !data) return null;
 
-  const blob = row.mime_type && data.type !== row.mime_type
-    ? new Blob([data], { type: row.mime_type })
-    : data;
+  const blob =
+    row.mime_type && data.type !== row.mime_type ? new Blob([data], { type: row.mime_type }) : data;
   await saveMaterialBlob(id, blob);
   return blob;
 }
 
 export async function deleteMaterialFiles(fileIds: string[]) {
   const state = usePlanStore.getState();
-  const referencedIds = new Set(state.template.days.flatMap((templateDay) => {
-    const day = state.dayOverrides[String(templateDay.day)] ?? templateDay;
-    return day.tasks.flatMap((task) => (task.files ?? []).map((file) => file.id));
-  }));
+  const referencedIds = new Set(
+    state.template.days.flatMap((templateDay) => {
+      const day = state.dayOverrides[String(templateDay.day)] ?? templateDay;
+      return day.tasks.flatMap((task) => (task.files ?? []).map((file) => file.id));
+    }),
+  );
   const uniqueIds = [...new Set(fileIds)].filter((id) => !referencedIds.has(id));
   if (!uniqueIds.length) return;
 
   if (supabase) {
-    const rows: Array<{ id: string; storage_path: string; preview_storage_path: string | null }> = [];
+    const rows: Array<{ id: string; storage_path: string; preview_storage_path: string | null }> =
+      [];
     for (let index = 0; index < uniqueIds.length; index += 100) {
       const { data, error } = await supabase
         .from('material_files')
@@ -73,8 +79,9 @@ export async function deleteMaterialFiles(fileIds: string[]) {
       rows.push(...(data ?? []));
     }
 
-    const paths = rows.flatMap((row) => [row.storage_path, row.preview_storage_path]
-      .filter((path): path is string => Boolean(path)));
+    const paths = rows.flatMap((row) =>
+      [row.storage_path, row.preview_storage_path].filter((path): path is string => Boolean(path)),
+    );
 
     for (let index = 0; index < paths.length; index += 100) {
       const { error } = await supabase.storage.from(BUCKET).remove(paths.slice(index, index + 100));
@@ -82,7 +89,9 @@ export async function deleteMaterialFiles(fileIds: string[]) {
     }
 
     for (let index = 0; index < uniqueIds.length; index += 100) {
-      const { error } = await supabase.from('material_files').delete()
+      const { error } = await supabase
+        .from('material_files')
+        .delete()
         .in('id', uniqueIds.slice(index, index + 100));
       if (error) throw new Error(error.message);
     }
@@ -132,7 +141,10 @@ async function uploadFiles(userId: string, contexts: FileContext[]) {
       conversion_status: 'pending',
       metadata: { localCreatedAt: file.createdAt },
     });
-    if (metadataError) throw new Error(metadataError.message);
+    if (metadataError) {
+      await supabase.storage.from(BUCKET).remove([storagePath]);
+      throw new Error(metadataError.message);
+    }
   }
 }
 

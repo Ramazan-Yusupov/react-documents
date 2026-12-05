@@ -2,20 +2,32 @@ import { useUserRole, type UserRole } from '@/features/account';
 import {
   banAdminUser,
   deleteAdminUser,
+  getAdminStats,
   getAdminUsers,
   getAuditLogs,
+  setAdminUserQuotas,
   setAdminUserRole,
   unbanAdminUser,
   type AdminUser,
+  type AdminStats,
   type AuditLog,
 } from '@/features/admin';
 import { PAGES } from '@/shared/config';
-import { Badge, Button, Input, Select, toast } from '@/shared/ui';
-import { useEffect, useMemo, useState } from 'react';
-import { FaBan, FaBookOpen, FaDownload, FaRotate, FaTrash, FaUserShield } from 'react-icons/fa6';
+import { Badge, Button, Input, Modal, Select, toast } from '@/shared/ui';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  FaBan,
+  FaBookOpen,
+  FaChartSimple,
+  FaDownload,
+  FaRotate,
+  FaSliders,
+  FaTrash,
+  FaUserShield,
+} from 'react-icons/fa6';
 import { Navigate } from 'react-router-dom';
 
-type View = 'users' | 'audit';
+type View = 'users' | 'audit' | 'stats';
 
 export function AdminPage() {
   const access = useUserRole();
@@ -34,6 +46,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   const [view, setView] = useState<View>('users');
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [stats, setStats] = useState<AdminStats | null>(null);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -60,6 +73,18 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
       setLogs(result.logs);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось загрузить журнал.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const loadStats = async () => {
+    setIsLoading(true);
+    try {
+      const result = await getAdminStats();
+      setStats(result.stats);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось загрузить статистику.');
     } finally {
       setIsLoading(false);
     }
@@ -176,6 +201,18 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
         >
           Общий журнал
         </Button>
+        <Button
+          size="sm"
+          variant={view === 'stats' ? 'primary' : 'ghost'}
+          icon={<FaChartSimple />}
+          onClick={() => {
+            setView('stats');
+            setSelectedUser(null);
+            void loadStats();
+          }}
+        >
+          Статистика
+        </Button>
       </div>
 
       {view === 'users' ? (
@@ -233,7 +270,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
             )}
           </div>
         </>
-      ) : (
+      ) : view === 'audit' ? (
         <AuditList
           key={selectedUser?.id ?? 'global'}
           logs={logs}
@@ -248,9 +285,145 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
               : undefined
           }
         />
+      ) : (
+        <StatsPanel stats={stats} isLoading={isLoading} onRefresh={loadStats} />
       )}
     </div>
   );
+}
+
+function StatsPanel({
+  stats,
+  isLoading,
+  onRefresh,
+}: {
+  stats: AdminStats | null;
+  isLoading: boolean;
+  onRefresh: () => Promise<void>;
+}) {
+  if (isLoading && !stats) {
+    return <p className="py-10 text-center text-gray-400">Загрузка статистики…</p>;
+  }
+  if (!stats) {
+    return <p className="py-10 text-center text-gray-500">Статистика пока недоступна</p>;
+  }
+  const storageSize = stats.files.sizeBytes + stats.conversions.sizeBytes;
+  return (
+    <section className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-white">Состояние системы</h2>
+          <p className="text-xs text-gray-500">Обновлено: {formatDate(stats.generatedAt)}</p>
+        </div>
+        <Button variant="ghost" icon={<FaRotate />} disabled={isLoading} onClick={onRefresh}>
+          Обновить
+        </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Пользователи"
+          value={stats.users.total}
+          hint={`${stats.users.active} активных`}
+        />
+        <StatCard
+          label="Файлы материалов"
+          value={stats.files.total}
+          hint={formatBytes(stats.files.sizeBytes)}
+        />
+        <StatCard
+          label="Конвертации"
+          value={stats.conversions.total}
+          hint={`${stats.conversions.finished} завершено`}
+        />
+        <StatCard
+          label="Хранилище"
+          value={formatBytes(storageSize)}
+          hint="Материалы и конвертации"
+        />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <StatsGroup title="Роли и доступ">
+          <StatsLine label="USER" value={stats.users.user} />
+          <StatsLine label="ADMIN" value={stats.users.admin} />
+          <StatsLine label="SUPERADMIN" value={stats.users.superadmin} />
+          <StatsLine
+            label="Заблокированы"
+            value={stats.users.banned}
+            danger={stats.users.banned > 0}
+          />
+        </StatsGroup>
+        <StatsGroup title="Конвертации">
+          <StatsLine label="В очереди" value={stats.conversions.queued} />
+          <StatsLine label="Обрабатываются" value={stats.conversions.processing} />
+          <StatsLine label="Завершены" value={stats.conversions.finished} />
+          <StatsLine
+            label="С ошибкой"
+            value={stats.conversions.error}
+            danger={stats.conversions.error > 0}
+          />
+        </StatsGroup>
+        <StatsGroup title="Активность">
+          <StatsLine label="События за 24 часа" value={stats.activity.events24h} />
+          <StatsLine
+            label="Ошибки за 24 часа"
+            value={stats.activity.errors24h}
+            danger={stats.activity.errors24h > 0}
+          />
+          <StatsLine label="Активные планы за 7 дней" value={stats.activity.activePlans7d} />
+        </StatsGroup>
+      </div>
+    </section>
+  );
+}
+
+function StatCard({ label, value, hint }: { label: string; value: string | number; hint: string }) {
+  return (
+    <div className="rounded-2xl border border-slate-700 bg-slate-950/60 p-4">
+      <p className="text-xs uppercase tracking-wide text-gray-500">{label}</p>
+      <p className="mt-2 text-2xl font-bold text-white">{value}</p>
+      <p className="mt-1 text-xs text-blue-300">{hint}</p>
+    </div>
+  );
+}
+
+function StatsGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-slate-700 bg-slate-950/60 p-4">
+      <h3 className="mb-3 font-bold text-white">{title}</h3>
+      <div className="grid gap-2">{children}</div>
+    </div>
+  );
+}
+
+function StatsLine({
+  label,
+  value,
+  danger = false,
+}: {
+  label: string;
+  value: number;
+  danger?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg bg-black/20 px-3 py-2 text-sm">
+      <span className="text-gray-400">{label}</span>
+      <span className={danger ? 'font-bold text-red-400' : 'font-bold text-gray-100'}>{value}</span>
+    </div>
+  );
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} Б`;
+  const units = ['КБ', 'МБ', 'ГБ', 'ТБ'];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
 
 function UserRow({
@@ -310,6 +483,15 @@ function UserRow({
         <UserFact label="Последний вход" value={formatDate(user.lastSignInAt)} />
       </div>
 
+      <div className="grid gap-3 border-t border-white/10 px-4 py-4 sm:grid-cols-3 sm:px-5">
+        <UserFact
+          label="Хранилище материалов"
+          value={formatBytes(user.materialStorageLimitBytes)}
+        />
+        <UserFact label="Максимальный файл" value={formatBytes(user.maxFileSizeBytes)} />
+        <UserFact label="Конвертации в месяц" value={String(user.monthlyConversionLimit)} />
+      </div>
+
       {user.banReason && (
         <div className="mx-4 mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 sm:mx-5 sm:mb-5">
           <p className="text-xs font-semibold uppercase tracking-wide text-red-400">
@@ -347,6 +529,9 @@ function UserRow({
         </div>
 
         <div className="grid gap-2 sm:flex sm:flex-wrap sm:justify-end">
+          {actorRole === 'superadmin' && !protectedUser && (
+            <QuotaEditor user={user} onAction={onAction} />
+          )}
           <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
             Открыть журнал
           </Button>
@@ -375,6 +560,93 @@ function UserRow({
         </div>
       </div>
     </article>
+  );
+}
+
+function QuotaEditor({
+  user,
+  onAction,
+}: {
+  user: AdminUser;
+  onAction: (action: () => Promise<unknown>, success: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [storageGb, setStorageGb] = useState(user.materialStorageLimitBytes / 1024 ** 3);
+  const [maxFileMb, setMaxFileMb] = useState(user.maxFileSizeBytes / 1024 ** 2);
+  const [conversions, setConversions] = useState(user.monthlyConversionLimit);
+
+  const save = async () => {
+    const materialStorageLimitBytes = Math.round(storageGb * 1024 ** 3);
+    const maxFileSizeBytes = Math.round(maxFileMb * 1024 ** 2);
+    if (storageGb < 0.05 || storageGb > 1024) {
+      toast.error('Хранилище: от 0,05 до 1024 ГБ.');
+      return;
+    }
+    if (maxFileMb < 1 || maxFileMb > 500 || maxFileSizeBytes > materialStorageLimitBytes) {
+      toast.error('Размер файла: от 1 до 500 МБ и не больше общего хранилища.');
+      return;
+    }
+    if (!Number.isInteger(conversions) || conversions < 0 || conversions > 10_000) {
+      toast.error('Количество конвертаций: от 0 до 10 000.');
+      return;
+    }
+    await onAction(
+      () =>
+        setAdminUserQuotas(user.id, {
+          materialStorageLimitBytes,
+          maxFileSizeBytes,
+          monthlyConversionLimit: conversions,
+        }),
+      'Лимиты пользователя обновлены.',
+    );
+    setOpen(false);
+  };
+
+  return (
+    <>
+      <Button size="sm" variant="secondary" icon={<FaSliders />} onClick={() => setOpen(true)}>
+        Настроить лимиты
+      </Button>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Лимиты: ${user.email}`}>
+        <div className="grid gap-4">
+          <Input
+            label="Хранилище материалов, ГБ"
+            type="number"
+            min="0.05"
+            max="1024"
+            step="0.05"
+            value={storageGb}
+            onChange={(event) => setStorageGb(Number(event.target.value))}
+          />
+          <Input
+            label="Максимальный размер файла, МБ"
+            type="number"
+            min="1"
+            max="500"
+            step="1"
+            value={maxFileMb}
+            onChange={(event) => setMaxFileMb(Number(event.target.value))}
+          />
+          <Input
+            label="Серверные конвертации в месяц"
+            type="number"
+            min="0"
+            max="10000"
+            step="1"
+            value={conversions}
+            onChange={(event) => setConversions(Number(event.target.value))}
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Отмена
+            </Button>
+            <Button variant="primary" onClick={() => void save()}>
+              Сохранить
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </>
   );
 }
 
@@ -674,6 +946,10 @@ function detailLabel(key: string) {
     target_format: 'Новый формат',
     status: 'Статус',
     method: 'Способ подтверждения',
+    previous: 'Предыдущие лимиты',
+    material_storage_limit_bytes: 'Хранилище, байт',
+    max_file_size_bytes: 'Максимальный файл, байт',
+    monthly_conversion_limit: 'Конвертации в месяц',
   };
   return labels[key] ?? key.replaceAll('_', ' ');
 }
@@ -712,6 +988,7 @@ function eventLabel(event: string) {
     'user.banned': 'Блокировка пользователя',
     'user.unbanned': 'Разблокировка пользователя',
     'user.deleted': 'Удаление пользователя',
+    'user.quotas_changed': 'Изменение лимитов',
     'auth.login_verified': 'Подтверждённый вход',
     'plan.created': 'Создание данных пользователя',
     'plan.updated': 'Изменение карточек и материалов',
