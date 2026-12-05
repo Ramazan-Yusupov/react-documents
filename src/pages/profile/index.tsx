@@ -7,10 +7,37 @@ import {
   useUserProfile,
 } from '@/features/account';
 import { Card, Typography } from '@/shared/ui';
+import { Button } from '@/shared/ui';
+import { supabase } from '@/shared/config/supabase';
 
 export default function ProfilePage() {
   const passwordRecovery =
     new URLSearchParams(window.location.search).get('password-recovery') === '1';
+  const signupConfirmed =
+    new URLSearchParams(window.location.search).get('signup-confirmed') === '1';
+  if (signupConfirmed) {
+    return (
+      <section className="mx-auto flex w-full max-w-xl flex-col gap-5 pt-8">
+        <Card title="Регистрация подтверждена">
+          <p className="text-sm text-gray-400">
+            Электронная почта подтверждена. Войдите с логином и паролем, затем укажите код из
+            письма. Первая облачная копия создастся автоматически после входа.
+          </p>
+          <Button
+            variant="primary"
+            fullWidth
+            onClick={() => {
+              void supabase?.auth.signOut({ scope: 'local' }).finally(() => {
+                window.location.replace('/profile');
+              });
+            }}
+          >
+            Перейти ко входу
+          </Button>
+        </Card>
+      </section>
+    );
+  }
   if (passwordRecovery) {
     return (
       <section className="mx-auto flex w-full max-w-xl flex-col gap-5">

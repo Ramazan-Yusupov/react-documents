@@ -52,7 +52,9 @@ export function EmailAuthForm({
   const [error, setError] = useState('');
 
   const auth = supabase?.auth;
-  const options = { emailRedirectTo: new URL(PAGES.PROFILE, window.location.origin).href };
+  const signupRedirect = new URL(PAGES.PROFILE, window.location.origin);
+  signupRedirect.searchParams.set('signup-confirmed', '1');
+  const signupOptions = { emailRedirectTo: signupRedirect.href };
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -118,7 +120,7 @@ export function EmailAuthForm({
           email: address,
           password,
           options: {
-            ...options,
+            ...signupOptions,
             data: { display_name: displayName.trim(), username: normalizedUsername },
           },
         });
@@ -211,7 +213,7 @@ export function EmailAuthForm({
                     const { error } = await auth.resend({
                       type: 'signup',
                       email: email.trim(),
-                      options,
+                      options: signupOptions,
                     });
                     if (error) throw error;
                   } else {

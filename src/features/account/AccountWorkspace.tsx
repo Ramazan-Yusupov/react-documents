@@ -118,16 +118,21 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
       for (let attempt = 0; attempt < 40 && active; attempt += 1) {
         const { data, error } = await client.rpc('current_session_is_verified');
         if (error) throw new Error(error.message);
-        if (data === true) return;
+        if (data === true) return true;
         await new Promise((resolve) => window.setTimeout(resolve, 250));
       }
-      throw new Error('Подтверждение безопасного входа не завершено. Попробуйте войти снова.');
+      return false;
     }
     async function load() {
       // verifyOtp публикует auth-сессию немного раньше, чем email-login успевает
       // записать её как подтверждённую. Ждём серверную отметку перед синхронизацией.
-      await waitForVerifiedSession();
+      const verified = await waitForVerifiedSession();
       if (!active) return;
+      if (!verified) {
+        await client.auth.signOut({ scope: 'local' });
+        window.location.replace('/profile?signup-confirmed=1');
+        return;
+      }
       const { data, error } = await table()
         .select('revision,payload')
         .eq('user_id', id)
@@ -199,10 +204,12 @@ export function AccountWorkspace({ children }: { children: ReactNode }) {
   const user = useAccount();
   const passwordRecovery =
     new URLSearchParams(window.location.search).get('password-recovery') === '1';
+  const signupConfirmed =
+    new URLSearchParams(window.location.search).get('signup-confirmed') === '1';
   if (supabase && user === undefined) return <p role="status">Загрузка аккаунта…</p>;
   // Ссылка восстановления создаёт временную auth-сессию, но не подтверждённую
   // рабочую сессию. Не запускаем синхронизацию до смены пароля и нового входа.
-  if (user && passwordRecovery) return <>{children}</>;
+  if (user && (passwordRecovery || signupConfirmed)) return <>{children}</>;
   return user ? (
     <SignedInWorkspace key={user.id} id={user.id}>
       {children}

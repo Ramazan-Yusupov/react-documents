@@ -42,13 +42,15 @@ export function Navigation() {
 
   const passwordRecovery =
     new URLSearchParams(window.location.search).get('password-recovery') === '1';
+  const signupConfirmed =
+    new URLSearchParams(window.location.search).get('signup-confirmed') === '1';
 
   const items =
     access.role === 'admin' ||
     (access.role === 'superadmin' && revealedSessionKey === accountSessionKey)
       ? [...ITEMS, { to: PAGES.ADMIN, label: 'Админ', icon: <FaUserShield /> }]
       : ITEMS;
-  if (passwordRecovery) return null;
+  if (passwordRecovery || signupConfirmed) return null;
   return (
     <>
       <header className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-neutral-950/90 backdrop-blur">
