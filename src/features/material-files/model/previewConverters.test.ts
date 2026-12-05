@@ -6,7 +6,9 @@ import type { MaterialFile } from '@/entities/plan';
 
 import {
   convertFileForPreview,
+  isBrowserPresentationFile,
   isDocxFile,
+  isLegacyDocFile,
   isMarkdownFile,
   isSpreadsheetFile,
 } from './previewConverters';
@@ -21,7 +23,10 @@ describe('preview converters', () => {
     expect(isMarkdownFile(file('notes.md'))).toBe(true);
     expect(isSpreadsheetFile(file('registry.xlsx'))).toBe(true);
     expect(isSpreadsheetFile(file('registry.csv'))).toBe(true);
+    expect(isBrowserPresentationFile(file('meeting.pptx'))).toBe(true);
+    expect(isBrowserPresentationFile(file('legacy.ppt'))).toBe(false);
     expect(isDocxFile(file('legacy.doc'))).toBe(false);
+    expect(isLegacyDocFile(file('legacy.doc'))).toBe(true);
   });
 
   it('sanitizes dangerous Markdown HTML', async () => {

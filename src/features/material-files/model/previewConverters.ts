@@ -25,8 +25,16 @@ export function isDocxFile(file: Pick<MaterialFile, 'name' | 'type'>) {
   return getFileExtension(file) === 'docx' || file.type.toLowerCase().includes('wordprocessingml');
 }
 
+export function isLegacyDocFile(file: Pick<MaterialFile, 'name'>) {
+  return getFileExtension(file) === 'doc';
+}
+
 export function isSpreadsheetFile(file: Pick<MaterialFile, 'name' | 'type'>) {
   return ['xls', 'xlsx', 'xlsb', 'xlsm', 'ods', 'csv'].includes(getFileExtension(file));
+}
+
+export function isBrowserPresentationFile(file: Pick<MaterialFile, 'name' | 'type'>) {
+  return ['pptx', 'pptm', 'ppsx', 'potx'].includes(getFileExtension(file));
 }
 
 export async function convertFileForPreview(
@@ -46,6 +54,13 @@ export async function convertFileForPreview(
       html: DOMPurify.sanitize(result.value),
       warnings: result.messages.map((message) => message.message),
     };
+  }
+
+  if (isLegacyDocFile(file)) {
+    const { toMarkdown } = await import('@mdgate/doc');
+    const markdown = await toMarkdown(new Uint8Array(await blob.arrayBuffer()));
+    const unsafeHtml = await marked.parse(markdown, { gfm: true, breaks: true });
+    return { kind: 'html', html: DOMPurify.sanitize(unsafeHtml), warnings: [] };
   }
 
   if (isSpreadsheetFile(file)) {

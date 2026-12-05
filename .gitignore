@@ -13,6 +13,8 @@ dist-ssr
 *.local
 .env
 
+public/test-files
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

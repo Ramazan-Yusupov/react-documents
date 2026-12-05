@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaArrowLeft,
   FaChevronLeft,
@@ -16,13 +16,22 @@ import {
   convertFileForPreview,
   FileTypeIcon,
   getFileKind,
+  isBrowserPresentationFile,
   isDocxFile,
+  isLegacyDocFile,
   isMarkdownFile,
   isSpreadsheetFile,
+  loadArchivePreview,
+  loadPresentationPreview,
+  loadTiffPreview,
   readMaterialFile,
   type ConvertedFilePreview as ConvertedFilePreviewData,
 } from '@/features/material-files';
 import { Badge, Button, Card, Input, Typography, toast } from '@/shared/ui';
+
+const PresentationPreview = lazy(loadPresentationPreview);
+const ArchivePreview = lazy(loadArchivePreview);
+const TiffPreview = lazy(loadTiffPreview);
 
 export function MaterialPage() {
   const params = useParams<{ day: string; materialId: string }>();
@@ -375,10 +384,45 @@ function FilePreview({ file }: { file: MaterialFile }) {
           className="block h-[70dvh] min-h-96 w-full rounded-xl border-0 bg-white"
         />
       )}
-      {fileKind === 'image' && (
+      {fileKind === 'image' && !isTiffFile(file) && (
         <div className="flex h-[min(68dvh,45rem)] min-h-96 w-full items-center justify-center overflow-hidden rounded-xl bg-slate-900 p-3">
           <img src={url} alt={file.name} className="h-full w-full object-contain" />
         </div>
+      )}
+      {isTiffFile(file) && (
+        <Suspense fallback={<PreviewLoader text="Загрузка TIFF-декодера…" />}>
+          <TiffPreview blob={blob} name={file.name} />
+        </Suspense>
+      )}
+      {fileKind === 'archive' && (
+        <Suspense fallback={<PreviewLoader text="Загрузка просмотрщика архивов…" />}>
+          <ArchivePreview blob={blob} />
+        </Suspense>
+      )}
+      {fileKind === 'audio' && (
+        <div className="flex min-h-72 items-center justify-center rounded-xl bg-slate-900 p-6">
+          <audio controls preload="metadata" src={url} className="w-full max-w-2xl">
+            Ваш браузер не поддерживает воспроизведение аудио.
+          </audio>
+        </div>
+      )}
+      {fileKind === 'video' && (
+        <div className="flex h-[min(70dvh,48rem)] min-h-96 items-center justify-center overflow-hidden rounded-xl bg-black">
+          <video controls preload="metadata" src={url} className="max-h-full max-w-full">
+            Ваш браузер не поддерживает воспроизведение видео.
+          </video>
+        </div>
+      )}
+      {isBrowserPresentationFile(file) && (
+        <Suspense
+          fallback={
+            <div role="status" className="flex min-h-72 items-center justify-center text-gray-400">
+              Загрузка просмотрщика презентаций…
+            </div>
+          }
+        >
+          <PresentationPreview blob={blob} />
+        </Suspense>
       )}
       {isPlainTextFile(file) && (
         <pre className="scrollbar-styled max-h-[70dvh] min-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl bg-slate-900 p-4 text-sm text-slate-200">
@@ -416,11 +460,28 @@ function isPlainTextFile(file: MaterialFile) {
 }
 
 function isConvertibleFile(file: MaterialFile) {
-  return isMarkdownFile(file) || isDocxFile(file) || isSpreadsheetFile(file);
+  return (
+    isMarkdownFile(file) || isDocxFile(file) || isLegacyDocFile(file) || isSpreadsheetFile(file)
+  );
 }
 
 function isDirectPreview(file: MaterialFile) {
   return (
-    ['pdf', 'image'].includes(getFileKind(file)) || isPlainTextFile(file) || isConvertibleFile(file)
+    ['pdf', 'image', 'audio', 'video', 'archive'].includes(getFileKind(file)) ||
+    isBrowserPresentationFile(file) ||
+    isPlainTextFile(file) ||
+    isConvertibleFile(file)
+  );
+}
+
+function isTiffFile(file: MaterialFile) {
+  return /\.tiff?$/i.test(file.name) || file.type.toLowerCase() === 'image/tiff';
+}
+
+function PreviewLoader({ text }: { text: string }) {
+  return (
+    <div role="status" className="flex min-h-72 items-center justify-center text-gray-400">
+      {text}
+    </div>
   );
 }

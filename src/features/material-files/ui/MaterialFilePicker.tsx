@@ -3,6 +3,7 @@ import { FaPaperclip, FaTrash } from 'react-icons/fa6';
 
 import type { MaterialFile } from '@/entities/plan';
 import { Button, IconButton, toast } from '@/shared/ui';
+import { createContentIdentity, normalizeFileName } from '../model/fileIdentity';
 import { readMaterialFile, saveMaterialFile } from '../model/storage';
 import { FileTypeIcon } from './FileTypeIcon';
 
@@ -26,7 +27,11 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
     try {
       const metadata: MaterialFile[] = [];
       const knownNames = new Set(files.map((file) => normalizeFileName(file.name)));
-      const knownChecksums = new Set(files.flatMap((file) => file.checksum ? [file.checksum] : []));
+      const knownContent = new Set(
+        files.flatMap((file) =>
+          file.checksum ? [createContentIdentity(file.name, file.checksum)] : [],
+        ),
+      );
       const duplicateNames: string[] = [];
       const duplicateContents: string[] = [];
 
@@ -34,7 +39,7 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
         if (existing.checksum) continue;
         const blob = await readMaterialFile(existing.id);
         const checksum = blob ? await calculateChecksum(blob) : null;
-        if (checksum) knownChecksums.add(checksum);
+        if (checksum) knownContent.add(createContentIdentity(existing.name, checksum));
       }
 
       for (const file of incoming) {
@@ -51,23 +56,36 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
         }
 
         const checksum = await calculateChecksum(file);
-        if (checksum && knownChecksums.has(checksum)) {
+        const contentIdentity = checksum ? createContentIdentity(file.name, checksum) : null;
+        if (contentIdentity && knownContent.has(contentIdentity)) {
           duplicateContents.push(file.name);
           continue;
         }
 
         const id = crypto.randomUUID();
         await saveMaterialFile(id, file);
-        metadata.push({ id, name: file.name, type: file.type, size: file.size, createdAt: new Date().toISOString(), ...(checksum ? { checksum } : {}) });
+        metadata.push({
+          id,
+          name: file.name,
+          type: file.type,
+          size: file.size,
+          createdAt: new Date().toISOString(),
+          ...(checksum ? { checksum } : {}),
+        });
         knownNames.add(normalizedName);
-        if (checksum) knownChecksums.add(checksum);
+        if (contentIdentity) knownContent.add(contentIdentity);
       }
 
       if (metadata.length) onChange([...files, ...metadata]);
-      if (duplicateNames.length) toast.info(`Пропущены файлы с одинаковым именем: ${duplicateNames.join(', ')}`);
-      if (duplicateContents.length) toast.info(`Пропущены файлы с одинаковым содержимым: ${duplicateContents.join(', ')}`);
+      if (duplicateNames.length)
+        toast.info(`Пропущены файлы с одинаковым именем: ${duplicateNames.join(', ')}`);
+      if (duplicateContents.length)
+        toast.info(
+          `Пропущены файлы с одинаковым содержимым и расширением: ${duplicateContents.join(', ')}`,
+        );
       const processed = metadata.length + duplicateNames.length + duplicateContents.length;
-      if (incoming.length > processed) toast.info(`Достигнут лимит: к материалу можно прикрепить до ${MAX_FILES} файлов.`);
+      if (incoming.length > processed)
+        toast.info(`Достигнут лимит: к материалу можно прикрепить до ${MAX_FILES} файлов.`);
     } catch {
       toast.error('Не удалось сохранить выбранные файлы в браузере.');
     }
@@ -85,33 +103,52 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <label onDragOver={(event) => event.preventDefault()} onDrop={handleDrop}
-        className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-slate-700 p-5 text-center transition hover:border-blue-500 hover:bg-blue-500/5">
+      <label
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={handleDrop}
+        className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-slate-700 p-5 text-center transition hover:border-blue-500 hover:bg-blue-500/5"
+      >
         <FaPaperclip className="text-blue-400" />
         <span className="text-sm font-medium">Прикрепить файлы</span>
-        <span className="text-xs text-gray-400">Перетащите сюда или выберите на компьютере · до 50 файлов · до 50 МБ каждый</span>
+        <span className="text-xs text-gray-400">
+          Перетащите сюда или выберите на компьютере · до 50 файлов · до 50 МБ каждый
+        </span>
         <input className="sr-only" type="file" multiple onChange={handleInput} />
       </label>
 
-      {files.length > 0 && <div className="scrollbar-styled grid min-h-0 flex-1 gap-2 overflow-y-auto overscroll-contain pr-1">
-        {files.map((file) => <div key={file.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-dashed border-slate-700 p-2.5">
-          <FileTypeIcon file={file} size={18} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm" title={file.name}>{file.name}</p>
-            <p className="text-xs text-gray-500">{formatFileSize(file.size)}</p>
-          </div>
-          <IconButton size="sm" variant="dangerGhost" ariaLabel={`Убрать файл ${file.name}`} icon={<FaTrash />}
-            onClick={() => onChange(files.filter((item) => item.id !== file.id))} />
-        </div>)}
-      </div>}
+      {files.length > 0 && (
+        <div className="scrollbar-styled grid min-h-0 flex-1 gap-2 overflow-y-auto overscroll-contain pr-1">
+          {files.map((file) => (
+            <div
+              key={file.id}
+              className="flex min-w-0 items-center gap-2 rounded-xl border border-dashed border-slate-700 p-2.5"
+            >
+              <FileTypeIcon file={file} size={18} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm" title={file.name}>
+                  {file.name}
+                </p>
+                <p className="text-xs text-gray-500">{formatFileSize(file.size)}</p>
+              </div>
+              <IconButton
+                size="sm"
+                variant="dangerGhost"
+                ariaLabel={`Убрать файл ${file.name}`}
+                icon={<FaTrash />}
+                onClick={() => onChange(files.filter((item) => item.id !== file.id))}
+              />
+            </div>
+          ))}
+        </div>
+      )}
 
-      {files.length > 0 && <Button size="sm" variant="ghost" onClick={() => onChange([])}>Убрать все файлы</Button>}
+      {files.length > 0 && (
+        <Button size="sm" variant="ghost" onClick={() => onChange([])}>
+          Убрать все файлы
+        </Button>
+      )}
     </div>
   );
-}
-
-function normalizeFileName(name: string) {
-  return name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU');
 }
 
 async function calculateChecksum(blob: Blob): Promise<string | null> {
