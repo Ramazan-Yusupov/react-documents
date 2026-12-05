@@ -172,17 +172,23 @@ function FilePreview({ file }: { file: MaterialFile }) {
     return () => { active = false; };
   }, [file]);
 
-  const url = useMemo(() => blob ? URL.createObjectURL(blob) : '', [blob]);
   const fileKind = getFileKind(file);
+  const previewBlob = useMemo(() => {
+    if (!blob) return blob;
+    if (fileKind === 'pdf' && blob.type !== 'application/pdf') {
+      return new Blob([blob], { type: 'application/pdf' });
+    }
+    return blob;
+  }, [blob, fileKind]);
+  const url = useMemo(() => previewBlob ? URL.createObjectURL(previewBlob) : '', [previewBlob]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
 
   if (blob === undefined) return <div role="status" className="flex min-h-72 items-center justify-center text-gray-400">Загрузка файла…</div>;
   if (!blob) return <div role="alert" className="flex min-h-72 items-center justify-center p-6 text-center text-red-300">Файл недоступен на этом устройстве. Метаданные сохранены, но локальный файл не найден.</div>;
 
   return <div className="flex flex-col gap-3">
-    {fileKind === 'pdf' && <object data={url} type="application/pdf" className="h-[70dvh] min-h-96 w-full rounded-xl bg-white">
-      <p className="p-4 text-slate-900">Браузер не смог показать PDF. Используйте кнопку скачивания.</p>
-    </object>}
+    {fileKind === 'pdf' && <iframe src={url} title={`Предпросмотр ${file.name}`}
+      className="block h-[70dvh] min-h-96 w-full rounded-xl border-0 bg-white" />}
     {fileKind === 'image' && <div className="flex h-[min(68dvh,45rem)] min-h-96 w-full items-center justify-center overflow-hidden rounded-xl bg-slate-900 p-3"><img src={url} alt={file.name} className="h-full w-full object-contain" /></div>}
     {isTextFile(file) && <pre className="max-h-[70dvh] min-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-xl bg-slate-900 p-4 text-sm text-slate-200">{text}</pre>}
     {!isDirectPreview(file) && <div className="flex min-h-72 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-700 p-6 text-center">

@@ -37,7 +37,7 @@ export async function downloadCloudMaterialFile(id: string): Promise<Blob | null
 
   const { data: row, error: rowError } = await supabase
     .from('material_files')
-    .select('storage_path')
+    .select('storage_path,mime_type')
     .eq('id', id)
     .maybeSingle();
 
@@ -46,8 +46,11 @@ export async function downloadCloudMaterialFile(id: string): Promise<Blob | null
   const { data, error } = await supabase.storage.from(BUCKET).download(row.storage_path);
   if (error || !data) return null;
 
-  await saveMaterialBlob(id, data);
-  return data;
+  const blob = row.mime_type && data.type !== row.mime_type
+    ? new Blob([data], { type: row.mime_type })
+    : data;
+  await saveMaterialBlob(id, blob);
+  return blob;
 }
 
 export async function deleteMaterialFiles(fileIds: string[]) {
