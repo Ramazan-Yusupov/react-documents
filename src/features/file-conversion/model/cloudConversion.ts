@@ -59,6 +59,16 @@ export async function getCloudConversionDownloadUrl(id: string) {
   return data.outputUrl as string;
 }
 
+export async function deleteCloudConversion(id: string) {
+  if (!supabase) throw new Error('Supabase не подключён.');
+  const { data, error } = await supabase.functions.invoke('convert-file', {
+    body: { action: 'delete', id },
+  });
+  if (error || data?.error) {
+    throw new Error(data?.error || error?.message || 'Не удалось удалить конвертацию.');
+  }
+}
+
 export async function loadCloudConversionHistory(): Promise<ConversionHistoryItem[]> {
   if (!supabase) return [];
   const { data: auth } = await supabase.auth.getUser();

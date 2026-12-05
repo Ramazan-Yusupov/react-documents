@@ -14,6 +14,20 @@ function json(body: unknown, status = 200) {
   });
 }
 
+function providerError(responseStatus: number, payload: { message?: string; code?: string }) {
+  const details = `${payload.code ?? ''} ${payload.message ?? ''}`.toLowerCase();
+  if (details.includes('credit') || details.includes('quota') || details.includes('balance')) {
+    return 'Бесплатный лимит CloudConvert исчерпан. Попробуйте после его обновления.';
+  }
+  if (responseStatus === 429) {
+    return 'CloudConvert получил слишком много запросов. Подождите минуту и попробуйте снова.';
+  }
+  if (responseStatus === 422) {
+    return 'CloudConvert не поддерживает выбранное направление или не смог прочитать файл.';
+  }
+  return payload.message || 'Ошибка сервера конвертации.';
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -34,6 +48,26 @@ Deno.serve(async (request) => {
 
   try {
     const body = await request.json();
+    if (body.action === 'delete') {
+      const { data: row } = await supabase
+        .from('conversion_jobs')
+        .select('id,provider_job_id,input_storage_path,output_storage_path')
+        .eq('id', body.id)
+        .single();
+      if (!row) return json({ error: 'Job not found' }, 404);
+      if (row.provider_job_id) {
+        await fetch(`${cloudConvertUrl}/jobs/${row.provider_job_id}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${apiKey}` },
+        });
+      }
+      const paths = [row.input_storage_path, row.output_storage_path].filter(Boolean) as string[];
+      if (paths.length) await supabase.storage.from('conversion-files').remove(paths);
+      const { error: deleteError } = await supabase.from('conversion_jobs').delete().eq('id', row.id);
+      if (deleteError) return json({ error: deleteError.message }, 400);
+      return json({ id: row.id, deleted: true });
+    }
+
     if (body.action === 'status') {
       const { data: row } = await supabase
         .from('conversion_jobs')
@@ -53,7 +87,7 @@ Deno.serve(async (request) => {
         headers: { Authorization: `Bearer ${apiKey}` },
       });
       const payload = await response.json();
-      if (!response.ok) return json({ error: payload.message || 'Provider error' }, response.status);
+      if (!response.ok) return json({ error: providerError(response.status, payload) }, response.status);
       const job = payload.data;
       const exportTask = job.tasks?.find((task: { operation: string }) => task.operation === 'export/url');
       const convertTask = job.tasks?.find((task: { operation: string }) => task.operation === 'convert');
@@ -130,10 +164,11 @@ Deno.serve(async (request) => {
     });
     const payload = await response.json();
     if (!response.ok) {
+      const message = providerError(response.status, payload);
       await supabase.from('conversion_jobs').update({
-        status: 'error', error_message: payload.message || 'Provider error', updated_at: new Date().toISOString(),
+        status: 'error', error_message: message, updated_at: new Date().toISOString(),
       }).eq('id', created.id);
-      return json({ error: payload.message || 'Provider error' }, response.status);
+      return json({ error: message }, response.status);
     }
     await supabase.from('conversion_jobs').update({
       provider_job_id: payload.data.id, status: 'processing', updated_at: new Date().toISOString(),

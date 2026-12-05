@@ -1,6 +1,7 @@
 import {
   clearCloudConversionHistory,
   convertFile,
+  deleteCloudConversion,
   formatFileSize,
   getFileExtension,
   getCloudConversionDownloadUrl,
@@ -16,6 +17,7 @@ import { Button, Select, toast } from '@/shared/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaArrowRightArrowLeft,
+  FaArrowRotateRight,
   FaClockRotateLeft,
   FaDownload,
   FaFileArrowUp,
@@ -24,6 +26,7 @@ import {
 
 export function ConversionPage() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const retryTargetRef = useRef<{ inputName: string; outputFormat: string } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [outputValue, setOutputValue] = useState('');
   const [isConverting, setIsConverting] = useState(false);
@@ -44,13 +47,50 @@ export function ConversionPage() {
         saveConversionHistory(next);
         return next;
       });
+      for (const item of cloudItems.filter(
+        (entry) => entry.status === 'processing' && entry.cloudId,
+      )) {
+        void waitForCloudConversion(item.cloudId!)
+          .then((result) => {
+            setHistory((current) => {
+              const next = current.map((entry) =>
+                entry.id === item.id
+                  ? {
+                      ...entry,
+                      status:
+                        result.status === 'finished' ? ('success' as const) : ('error' as const),
+                      outputUrl: result.outputUrl,
+                      message: result.error,
+                    }
+                  : entry,
+              );
+              saveConversionHistory(next);
+              return next;
+            });
+          })
+          .catch(() => undefined);
+      }
     });
   }, []);
 
   const selectFile = (next: File | undefined) => {
     if (!next) return;
     setFile(next);
-    setOutputValue(getOutputFormats(next.name)[0]?.value || '');
+    const availableOutputs = getOutputFormats(next.name);
+    const retryTarget = retryTargetRef.current;
+    const retryOutput =
+      retryTarget && availableOutputs.some((item) => item.value === retryTarget.outputFormat)
+        ? retryTarget.outputFormat
+        : undefined;
+    setOutputValue(retryOutput || availableOutputs[0]?.value || '');
+    if (retryTarget) {
+      toast.info(
+        next.name === retryTarget.inputName
+          ? 'Файл выбран. Проверьте формат и запустите конвертацию.'
+          : `Ожидался файл «${retryTarget.inputName}». Проверьте выбранный файл.`,
+      );
+      retryTargetRef.current = null;
+    }
   };
 
   const addHistory = (item: ConversionHistoryItem) => {
@@ -118,9 +158,40 @@ export function ConversionPage() {
   };
 
   const clearHistory = () => {
+    if (!window.confirm('Удалить всю историю конвертаций и сохранённые результаты?')) return;
     setHistory([]);
     saveConversionHistory([]);
     void clearCloudConversionHistory();
+  };
+
+  const retryConversion = (item: ConversionHistoryItem) => {
+    retryTargetRef.current = { inputName: item.inputName, outputFormat: item.outputFormat };
+    if (file?.name === item.inputName) {
+      const available = getOutputFormats(file.name);
+      if (available.some((output) => output.value === item.outputFormat)) {
+        setOutputValue(item.outputFormat);
+        retryTargetRef.current = null;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        toast.info('Формат восстановлен. Нажмите «Конвертировать».');
+        return;
+      }
+    }
+    inputRef.current?.click();
+  };
+
+  const deleteHistoryItem = async (item: ConversionHistoryItem) => {
+    if (!window.confirm(`Удалить «${item.inputName}» из истории?`)) return;
+    try {
+      if (item.cloudId) await deleteCloudConversion(item.cloudId);
+      setHistory((current) => {
+        const next = current.filter((entry) => entry.id !== item.id);
+        saveConversionHistory(next);
+        return next;
+      });
+      toast.success('Запись и сохранённый результат удалены.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось удалить запись.');
+    }
   };
 
   return (
@@ -211,7 +282,12 @@ export function ConversionPage() {
         ) : (
           <div className="divide-y divide-white/10">
             {history.map((item) => (
-              <HistoryRow key={item.id} item={item} />
+              <HistoryRow
+                key={item.id}
+                item={item}
+                onRetry={retryConversion}
+                onDelete={deleteHistoryItem}
+              />
             ))}
           </div>
         )}
@@ -220,7 +296,15 @@ export function ConversionPage() {
   );
 }
 
-function HistoryRow({ item }: { item: ConversionHistoryItem }) {
+function HistoryRow({
+  item,
+  onRetry,
+  onDelete,
+}: {
+  item: ConversionHistoryItem;
+  onRetry: (item: ConversionHistoryItem) => void;
+  onDelete: (item: ConversionHistoryItem) => void;
+}) {
   const tones = {
     success: 'text-green-400',
     processing: 'text-blue-400',
@@ -239,7 +323,13 @@ function HistoryRow({ item }: { item: ConversionHistoryItem }) {
         <p className="truncate font-medium text-white">{item.inputName}</p>
         <p className="text-xs text-gray-500">
           {new Date(item.createdAt).toLocaleString('ru-RU')} · {formatFileSize(item.inputSize)}
+          {item.outputSize ? ` → ${formatFileSize(item.outputSize)}` : ''}
         </p>
+        {item.message && item.status === 'error' && (
+          <p className="mt-1 line-clamp-2 text-xs text-red-300" title={item.message}>
+            {item.message}
+          </p>
+        )}
       </div>
       <div className="flex items-center gap-2 text-sm">
         <span className="uppercase text-gray-400">{item.inputFormat}</span>
@@ -253,6 +343,26 @@ function HistoryRow({ item }: { item: ConversionHistoryItem }) {
         {item.status === 'success' && (item.outputUrl || item.cloudId) && (
           <DownloadResult item={item} />
         )}
+        {item.status !== 'processing' && (
+          <button
+            type="button"
+            onClick={() => onRetry(item)}
+            aria-label="Повторить конвертацию"
+            title="Повторить"
+            className="rounded-lg p-2 text-gray-400 hover:bg-white/10 hover:text-white"
+          >
+            <FaArrowRotateRight />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onDelete(item)}
+          aria-label="Удалить из истории"
+          title="Удалить"
+          className="rounded-lg p-2 text-red-400 hover:bg-red-500/10"
+        >
+          <FaTrash />
+        </button>
       </div>
     </article>
   );
