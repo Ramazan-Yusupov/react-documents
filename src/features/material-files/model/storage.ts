@@ -15,17 +15,21 @@ function openDatabase(): Promise<IDBDatabase> {
 }
 
 export async function saveMaterialFile(id: string, file: File): Promise<void> {
+  await saveMaterialBlob(id, file);
+}
+
+export async function saveMaterialBlob(id: string, blob: Blob): Promise<void> {
   const database = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, 'readwrite');
-    transaction.objectStore(STORE_NAME).put(file, id);
+    transaction.objectStore(STORE_NAME).put(blob, id);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error ?? new Error('Не удалось сохранить файл.'));
   });
   database.close();
 }
 
-export async function readMaterialFile(id: string): Promise<Blob | null> {
+export async function readLocalMaterialFile(id: string): Promise<Blob | null> {
   const database = await openDatabase();
   const result = await new Promise<Blob | null>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, 'readonly');
@@ -35,4 +39,23 @@ export async function readMaterialFile(id: string): Promise<Blob | null> {
   });
   database.close();
   return result;
+}
+
+export async function readMaterialFile(id: string): Promise<Blob | null> {
+  const local = await readLocalMaterialFile(id);
+  if (local) return local;
+
+  const { downloadCloudMaterialFile } = await import('./cloudStorage');
+  return downloadCloudMaterialFile(id);
+}
+
+export async function deleteLocalMaterialFile(id: string): Promise<void> {
+  const database = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, 'readwrite');
+    transaction.objectStore(STORE_NAME).delete(id);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error('Не удалось удалить локальный файл.'));
+  });
+  database.close();
 }

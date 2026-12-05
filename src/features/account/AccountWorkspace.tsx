@@ -8,6 +8,7 @@ import { createInitialMicroBreaks, useMicroBreakStore } from '@/entities/micro-b
 import { snapshot, restore, validateBackup } from '@/features/backup';
 import { useAccount } from './useAccount';
 import { AccountSavingContext } from './AccountSavingContext';
+import { syncPlanMaterialFiles } from '@/features/material-files';
 
 const stores = [usePlanStore, useProgressStore, useSettingsStore, useMicroBreakStore] as const;
 type Snapshot = ReturnType<typeof snapshot>;
@@ -110,6 +111,9 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
       stores.forEach((store) => unsub.push(store.subscribe(enqueue)));
       setState('ready');
       setMessage('');
+      void syncPlanMaterialFiles(id, usePlanStore.getState()).catch(() => {
+        // The plan remains usable offline; another sync attempt will run after the next sign-in.
+      });
     }
     async function load() {
       const { data, error } = await table()

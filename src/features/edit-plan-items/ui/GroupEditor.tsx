@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { usePlanStore } from '@/entities/plan';
 import type { EditScope, PlanGroup } from '@/entities/plan';
-import { Button, Checkbox, IconButton, Input, Modal } from '@/shared/ui';
+import { Button, Checkbox, IconButton, Input, Modal, toast } from '@/shared/ui';
 import { FaPen, FaPlus, FaTrash } from 'react-icons/fa6';
 import { CreationPreview } from './CreationPreview';
+import { deleteMaterialFiles } from '@/features/material-files';
 
 type EditorMode = 'add' | 'edit' | 'delete' | null;
 
@@ -68,8 +69,20 @@ export function GroupEditor({
   const handleDelete = (scope: EditScope) => {
     if (!group) return;
 
+    const state = usePlanStore.getState();
+    const days = scope === 'all'
+      ? [...state.template.days, ...Object.values(state.dayOverrides)]
+      : [state.dayOverrides[String(day)] ?? state.template.days.find((item) => item.day === day)]
+          .filter((item) => item !== undefined);
+    const fileIds = [...new Set(days.flatMap((item) => item.tasks
+      .filter((task) => task.groupId === group.id)
+      .flatMap((task) => (task.files ?? []).map((file) => file.id))))];
+
     deleteGroup(day, group.id, scope);
     close();
+    if (fileIds.length) void deleteMaterialFiles(fileIds).catch(() => {
+      toast.error('Карточка удалена, но не все файлы удалось удалить из облака.');
+    });
   };
 
   if (onFinishCreation && !group) {

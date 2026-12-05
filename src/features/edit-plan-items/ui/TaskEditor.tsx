@@ -2,8 +2,8 @@ import { useState } from 'react';
 
 import { usePlanStore } from '@/entities/plan';
 import type { MaterialFile, PlanTask } from '@/entities/plan';
-import { MaterialFilePicker } from '@/features/material-files';
-import { Button, IconButton, Input, Modal } from '@/shared/ui';
+import { deleteMaterialFiles, MaterialFilePicker, syncMaterialFiles } from '@/features/material-files';
+import { Button, IconButton, Input, Modal, toast } from '@/shared/ui';
 import { FaPen, FaPlus, FaTrash } from 'react-icons/fa6';
 
 import { CreationPreview } from './CreationPreview';
@@ -62,19 +62,37 @@ export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenC
     }
     close();
     onFinishCreation?.();
+    void syncFiles(result, files);
   }
 
   function handleUpdate() {
     const value = getTitle();
     if (!task || !value) return;
+    const removedFileIds = (task.files ?? [])
+      .filter((existing) => !files.some((file) => file.id === existing.id))
+      .map((file) => file.id);
     updateTask(day, task.id, { title: value, files }, 'day');
     close();
+    void syncFiles(task.id, files, removedFileIds);
   }
 
   function handleDelete() {
     if (!task) return;
+    const fileIds = (task.files ?? []).map((file) => file.id);
     deleteTask(day, task.id, 'day');
     close();
+    if (fileIds.length) void deleteMaterialFiles(fileIds).catch(() => {
+      toast.error('Материал удалён, но не все файлы удалось удалить из облака.');
+    });
+  }
+
+  async function syncFiles(materialId: string, nextFiles: MaterialFile[], removedFileIds: string[] = []) {
+    try {
+      await syncMaterialFiles(day, materialId, nextFiles);
+      if (removedFileIds.length) await deleteMaterialFiles(removedFileIds);
+    } catch {
+      toast.error('Материал сохранён локально, но синхронизация файлов с облаком не завершена.');
+    }
   }
 
   const titleField = <Input label="Название материала" placeholder="Например, Документы по участку №12"

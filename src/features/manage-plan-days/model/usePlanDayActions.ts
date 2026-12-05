@@ -1,6 +1,7 @@
 import { usePlanStore } from '@/entities/plan';
 import { useProgressStore } from '@/entities/progress';
 import { useCallback } from 'react';
+import { deleteMaterialFiles } from '@/features/material-files';
 
 interface UsePlanDayActionsProps {
   day: number;
@@ -22,6 +23,9 @@ export function usePlanDayActions({ day, onChange }: UsePlanDayActionsProps) {
     if (currentDays.length <= 1) return;
 
     const lastDay = Math.max(...currentDays.map((item) => item.day));
+    const removedFileIds = (usePlanStore.getState().dayOverrides[String(lastDay)]
+      ?? currentDays.find((item) => item.day === lastDay))?.tasks
+      .flatMap((task) => (task.files ?? []).map((file) => file.id)) ?? [];
 
     removeLastDay();
 
@@ -31,6 +35,9 @@ export function usePlanDayActions({ day, onChange }: UsePlanDayActionsProps) {
     if (nextDays.length < currentDays.length) {
       clearMicroBreaks(lastDay);
       onChange(Math.min(day, nextDays.length));
+      if (removedFileIds.length) void deleteMaterialFiles(removedFileIds).catch(() => {
+        // The plan deletion is local-first; orphaned cloud files can be retried later.
+      });
     }
   }, [clearMicroBreaks, day, onChange, removeLastDay]);
 
