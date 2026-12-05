@@ -39,7 +39,10 @@ export function EmailAuthForm({
 }) {
   const [register, setRegister] = useState(initialMode === 'register');
   const [verify, setVerify] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [verifiedEmail, setVerifiedEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [resent, setResent] = useState(false);
@@ -72,7 +75,7 @@ export function EmailAuthForm({
       const address = email.trim();
       if (verify && !register) {
         const { error: verifyError } = await auth.verifyOtp({
-          email: address,
+          email: verifiedEmail,
           token: code.trim(),
           type: 'email',
         });
@@ -89,7 +92,19 @@ export function EmailAuthForm({
       }
       if (verify) return;
       if (register) {
-        const { data, error } = await auth.signUp({ email: address, password, options });
+        const normalizedUsername = username.trim().toLowerCase();
+        if (!/^[a-z0-9_]{3,30}$/.test(normalizedUsername)) {
+          setError('Логин: 3–30 латинских букв, цифр или символов подчёркивания.');
+          return;
+        }
+        const { data, error } = await auth.signUp({
+          email: address,
+          password,
+          options: {
+            ...options,
+            data: { display_name: displayName.trim(), username: normalizedUsername },
+          },
+        });
         if (error) throw error;
         if (!data.session) {
           setVerify(true);
@@ -97,11 +112,12 @@ export function EmailAuthForm({
         }
       } else {
         const { data, error } = await supabase.functions.invoke('email-login', {
-          body: { action: 'start', email: address, password },
+          body: { action: 'start', login: address, password },
         });
         if (error || data?.error) {
           throw new Error(data?.error || error?.message || 'Не удалось отправить код.');
         }
+        setVerifiedEmail(String(data.email || address));
         setVerify(true);
         setCode('');
       }
@@ -120,7 +136,7 @@ export function EmailAuthForm({
             <p className="wrap-anywhere text-center text-sm text-gray-400">
               {register
                 ? `Открой письмо на ${email.trim()} и перейди по ссылке для подтверждения аккаунта.`
-                : `Мы отправили одноразовый код на ${email.trim()}. Он действует 10 минут.`}
+                : `Мы отправили одноразовый код на почту, связанную с логином ${email.trim()}. Он действует 10 минут.`}
             </p>
             {!register && (
               <Input
@@ -156,11 +172,12 @@ export function EmailAuthForm({
                     if (error) throw error;
                   } else {
                     const { data, error } = await supabase.functions.invoke('email-login', {
-                      body: { action: 'start', email: email.trim(), password },
+                      body: { action: 'start', login: email.trim(), password },
                     });
                     if (error || data?.error) {
                       throw new Error(data?.error || error?.message || 'Не удалось отправить код.');
                     }
+                    setVerifiedEmail(String(data.email || email.trim()));
                   }
                   setResent(true);
                 })
@@ -171,11 +188,36 @@ export function EmailAuthForm({
           </>
         ) : (
           <>
+            {register && (
+              <>
+                <Input
+                  required
+                  label="Имя"
+                  autoComplete="name"
+                  minLength={2}
+                  maxLength={80}
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                />
+                <Input
+                  required
+                  label="Логин"
+                  autoComplete="username"
+                  minLength={3}
+                  maxLength={30}
+                  value={username}
+                  onChange={(event) =>
+                    setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
+                  }
+                  hint="Латинские буквы, цифры и _"
+                />
+              </>
+            )}
             <Input
               required
-              label="Электронная почта"
-              type="email"
-              autoComplete="email"
+              label={register ? 'Электронная почта' : 'Логин или электронная почта'}
+              type={register ? 'email' : 'text'}
+              autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />

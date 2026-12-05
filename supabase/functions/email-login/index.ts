@@ -44,11 +44,24 @@ Deno.serve(async (request) => {
     const action = String(body.action || '');
 
     if (action === 'start') {
-      const email = String(body.email || '')
+      const login = String(body.login || body.email || '')
         .trim()
         .toLowerCase();
       const password = String(body.password || '');
-      if (!email || !password) return json({ error: 'Укажите почту и пароль.' }, 400);
+      if (!login || !password) return json({ error: 'Укажите логин и пароль.' }, 400);
+
+      let email = login;
+      if (!login.includes('@')) {
+        const { data: profile } = await admin
+          .from('user_profiles')
+          .select('user_id')
+          .eq('username', login)
+          .maybeSingle();
+        if (!profile) return json({ error: 'Неверный логин или пароль.' }, 400);
+        const { data: account } = await admin.auth.admin.getUserById(profile.user_id);
+        email = account.user?.email?.toLowerCase() ?? '';
+      }
+      if (!email) return json({ error: 'Неверный логин или пароль.' }, 400);
 
       const passwordClient = createClient(url, anonKey, {
         auth: { autoRefreshToken: false, persistSession: false },
@@ -80,7 +93,7 @@ Deno.serve(async (request) => {
         await admin.from('auth_login_challenges').delete().eq('user_id', passwordData.user.id);
         return json({ error: 'Не удалось отправить код. Попробуйте позже.' }, 400);
       }
-      return json({ success: true, expiresIn: 600 });
+      return json({ success: true, expiresIn: 600, email });
     }
 
     if (action === 'complete') {
