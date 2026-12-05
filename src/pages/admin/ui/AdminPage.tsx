@@ -673,6 +673,7 @@ function detailLabel(key: string) {
     source_format: 'Исходный формат',
     target_format: 'Новый формат',
     status: 'Статус',
+    method: 'Способ подтверждения',
   };
   return labels[key] ?? key.replaceAll('_', ' ');
 }
@@ -711,6 +712,7 @@ function eventLabel(event: string) {
     'user.banned': 'Блокировка пользователя',
     'user.unbanned': 'Разблокировка пользователя',
     'user.deleted': 'Удаление пользователя',
+    'auth.login_verified': 'Подтверждённый вход',
     'plan.created': 'Создание данных пользователя',
     'plan.updated': 'Изменение карточек и материалов',
     'file.uploaded': 'Загрузка файла',

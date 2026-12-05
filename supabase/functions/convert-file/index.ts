@@ -45,6 +45,10 @@ Deno.serve(async (request) => {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   const user = userData.user;
   if (userError || !user) return json({ error: 'Unauthorized' }, 401);
+  const { data: verifiedSession } = await supabase.rpc('current_session_is_verified');
+  if (!verifiedSession) {
+    return json({ error: 'Требуется подтверждение входа кодом из письма.' }, 403);
+  }
 
   try {
     const body = await request.json();
@@ -63,7 +67,10 @@ Deno.serve(async (request) => {
       }
       const paths = [row.input_storage_path, row.output_storage_path].filter(Boolean) as string[];
       if (paths.length) await supabase.storage.from('conversion-files').remove(paths);
-      const { error: deleteError } = await supabase.from('conversion_jobs').delete().eq('id', row.id);
+      const { error: deleteError } = await supabase
+        .from('conversion_jobs')
+        .delete()
+        .eq('id', row.id);
       if (deleteError) return json({ error: deleteError.message }, 400);
       return json({ id: row.id, deleted: true });
     }
@@ -78,7 +85,8 @@ Deno.serve(async (request) => {
 
       if (row.status === 'finished' && row.output_storage_path) {
         const { data: signedOutput, error: signedOutputError } = await supabase.storage
-          .from('conversion-files').createSignedUrl(row.output_storage_path, 3600);
+          .from('conversion-files')
+          .createSignedUrl(row.output_storage_path, 3600);
         if (signedOutputError) return json({ error: 'Result file is unavailable' }, 404);
         return json({ id: row.id, status: 'finished', outputUrl: signedOutput.signedUrl });
       }
@@ -87,13 +95,19 @@ Deno.serve(async (request) => {
         headers: { Authorization: `Bearer ${apiKey}` },
       });
       const payload = await response.json();
-      if (!response.ok) return json({ error: providerError(response.status, payload) }, response.status);
+      if (!response.ok)
+        return json({ error: providerError(response.status, payload) }, response.status);
       const job = payload.data;
-      const exportTask = job.tasks?.find((task: { operation: string }) => task.operation === 'export/url');
-      const convertTask = job.tasks?.find((task: { operation: string }) => task.operation === 'convert');
+      const exportTask = job.tasks?.find(
+        (task: { operation: string }) => task.operation === 'export/url',
+      );
+      const convertTask = job.tasks?.find(
+        (task: { operation: string }) => task.operation === 'convert',
+      );
       const output = exportTask?.result?.files?.[0];
-      let status = job.status === 'finished' ? 'finished' : job.status === 'error' ? 'error' : 'processing';
-      const errorMessage = status === 'error' ? (convertTask?.message || 'Ошибка конвертации') : null;
+      let status =
+        job.status === 'finished' ? 'finished' : job.status === 'error' ? 'error' : 'processing';
+      const errorMessage = status === 'error' ? convertTask?.message || 'Ошибка конвертации' : null;
       let outputStoragePath: string | null = null;
       let outputUrl: string | null = null;
 
@@ -110,45 +124,68 @@ Deno.serve(async (request) => {
           });
         if (uploadError) {
           status = 'error';
-          await supabase.from('conversion_jobs').update({
-            status: 'error',
-            error_message: `Cannot save converted file: ${uploadError.message}`,
-            updated_at: new Date().toISOString(),
-          }).eq('id', row.id);
+          await supabase
+            .from('conversion_jobs')
+            .update({
+              status: 'error',
+              error_message: `Cannot save converted file: ${uploadError.message}`,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', row.id);
           return json({ error: `Cannot save converted file: ${uploadError.message}` }, 500);
         }
         const { data: signedOutput } = await supabase.storage
-          .from('conversion-files').createSignedUrl(outputStoragePath, 3600);
+          .from('conversion-files')
+          .createSignedUrl(outputStoragePath, 3600);
         outputUrl = signedOutput?.signedUrl ?? null;
         await supabase.storage.from('conversion-files').remove([row.input_storage_path]);
       }
-      await supabase.from('conversion_jobs').update({
-        status,
-        output_url: null,
-        output_storage_path: outputStoragePath,
-        output_size: output?.size ?? null,
-        error_message: errorMessage,
-        updated_at: new Date().toISOString(),
-      }).eq('id', row.id);
+      await supabase
+        .from('conversion_jobs')
+        .update({
+          status,
+          output_url: null,
+          output_storage_path: outputStoragePath,
+          output_size: output?.size ?? null,
+          error_message: errorMessage,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', row.id);
       return json({ id: row.id, status, outputUrl, error: errorMessage });
     }
 
     const { inputPath, inputName, inputFormat, outputFormat, inputSize } = body;
-    if (!inputPath?.startsWith(`${user.id}/`) || !inputName ||
-        !formatPattern.test(inputFormat) || !formatPattern.test(outputFormat) ||
-        !Number.isSafeInteger(inputSize) || inputSize < 0 || inputSize > 52_428_800) {
+    if (
+      !inputPath?.startsWith(`${user.id}/`) ||
+      !inputName ||
+      !formatPattern.test(inputFormat) ||
+      !formatPattern.test(outputFormat) ||
+      !Number.isSafeInteger(inputSize) ||
+      inputSize < 0 ||
+      inputSize > 52_428_800
+    ) {
       return json({ error: 'Invalid conversion request' }, 400);
     }
     const { data: signed, error: signedError } = await supabase.storage
-      .from('conversion-files').createSignedUrl(inputPath, 3600);
+      .from('conversion-files')
+      .createSignedUrl(inputPath, 3600);
     if (signedError || !signed?.signedUrl) return json({ error: 'Input file is unavailable' }, 400);
 
-    const { data: created, error: createError } = await supabase.from('conversion_jobs').insert({
-      user_id: user.id, input_name: inputName, input_format: inputFormat,
-      output_format: outputFormat, input_size: inputSize,
-      input_storage_path: inputPath, status: 'queued',
-    }).select('id').single();
-    if (createError || !created) return json({ error: createError?.message || 'Cannot create job' }, 400);
+    const { data: created, error: createError } = await supabase
+      .from('conversion_jobs')
+      .insert({
+        user_id: user.id,
+        input_name: inputName,
+        input_format: inputFormat,
+        output_format: outputFormat,
+        input_size: inputSize,
+        input_storage_path: inputPath,
+        status: 'queued',
+      })
+      .select('id')
+      .single();
+    if (createError || !created)
+      return json({ error: createError?.message || 'Cannot create job' }, 400);
 
     const response = await fetch(`${cloudConvertUrl}/jobs`, {
       method: 'POST',
@@ -157,7 +194,12 @@ Deno.serve(async (request) => {
         tag: created.id,
         tasks: {
           'import-file': { operation: 'import/url', url: signed.signedUrl, filename: inputName },
-          'convert-file': { operation: 'convert', input: 'import-file', input_format: inputFormat, output_format: outputFormat },
+          'convert-file': {
+            operation: 'convert',
+            input: 'import-file',
+            input_format: inputFormat,
+            output_format: outputFormat,
+          },
           'export-file': { operation: 'export/url', input: 'convert-file' },
         },
       }),
@@ -165,14 +207,24 @@ Deno.serve(async (request) => {
     const payload = await response.json();
     if (!response.ok) {
       const message = providerError(response.status, payload);
-      await supabase.from('conversion_jobs').update({
-        status: 'error', error_message: message, updated_at: new Date().toISOString(),
-      }).eq('id', created.id);
+      await supabase
+        .from('conversion_jobs')
+        .update({
+          status: 'error',
+          error_message: message,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', created.id);
       return json({ error: message }, response.status);
     }
-    await supabase.from('conversion_jobs').update({
-      provider_job_id: payload.data.id, status: 'processing', updated_at: new Date().toISOString(),
-    }).eq('id', created.id);
+    await supabase
+      .from('conversion_jobs')
+      .update({
+        provider_job_id: payload.data.id,
+        status: 'processing',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', created.id);
     return json({ id: created.id, status: 'processing' });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : 'Unexpected error' }, 500);

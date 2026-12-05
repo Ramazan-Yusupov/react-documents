@@ -34,6 +34,11 @@ Deno.serve(async (request) => {
   const actor = authData.user;
   if (!actor) return json({ error: 'Unauthorized' }, 401);
 
+  const { data: verifiedSession } = await userClient.rpc('current_session_is_verified');
+  if (!verifiedSession) {
+    return json({ error: 'Требуется подтверждение входа кодом из письма.' }, 403);
+  }
+
   const { data: actorAccess } = await admin
     .from('user_roles')
     .select('role,status')

@@ -19,6 +19,8 @@ function authErrorMessage(error: unknown) {
       return 'Достигнут лимит отправки писем. Попробуй позже.';
     case 'over_request_rate_limit':
       return 'Слишком много попыток. Попробуй позже.';
+    case 'otp_expired':
+      return 'Код истёк или введён неверно. Запроси новый код.';
   }
   if (message.includes('error sending confirmation email'))
     return 'Не удалось отправить письмо подтверждения. Попробуй позже.';
@@ -118,7 +120,7 @@ export function EmailAuthForm({
             <p className="wrap-anywhere text-center text-sm text-gray-400">
               {register
                 ? `Открой письмо на ${email.trim()} и перейди по ссылке для подтверждения аккаунта.`
-                : `Мы отправили шестизначный код на ${email.trim()}. Он действует 10 минут.`}
+                : `Мы отправили одноразовый код на ${email.trim()}. Он действует 10 минут.`}
             </p>
             {!register && (
               <Input
@@ -127,7 +129,7 @@ export function EmailAuthForm({
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 minLength={6}
-                maxLength={8}
+                maxLength={10}
                 value={code}
                 onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
               />

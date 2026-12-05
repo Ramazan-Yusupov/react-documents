@@ -113,6 +113,15 @@ Deno.serve(async (request) => {
       });
       if (error) return json({ error: 'Не удалось завершить подтверждение входа.' }, 500);
       await admin.from('auth_login_challenges').delete().eq('user_id', data.user.id);
+      await admin.from('audit_logs').insert({
+        actor_id: data.user.id,
+        target_user_id: data.user.id,
+        event_type: 'auth.login_verified',
+        severity: 'info',
+        entity_type: 'auth_session',
+        entity_id: session,
+        details: { method: 'password_email_otp' },
+      });
       return json({ success: true });
     }
 
