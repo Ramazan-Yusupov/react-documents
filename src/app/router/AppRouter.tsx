@@ -18,6 +18,7 @@ const MaterialPage = lazy(() => import('@/pages/material'));
 const ConversionPage = lazy(() =>
   import('@/pages/conversion').then((m) => ({ default: m.ConversionPage })),
 );
+const AdminPage = lazy(() => import('@/pages/admin').then((m) => ({ default: m.AdminPage })));
 
 export function AppRouter() {
   return (
@@ -28,6 +29,7 @@ export function AppRouter() {
         <Route path={PAGES.SETTINGS} element={<SettingsPage />} />
         <Route path={PAGES.PROFILE} element={<ProfilePage />} />
         <Route path={PAGES.CONVERSION} element={<ConversionPage />} />
+        <Route path={PAGES.ADMIN} element={<AdminPage />} />
         <Route path="/day/:day/material/:materialId" element={<MaterialPage />} />
 
         <Route path="*" element={<Navigate to={PAGES.TODAY} replace />} />

@@ -1,0 +1,176 @@
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const authorization = request.headers.get('Authorization');
+  const url = Deno.env.get('SUPABASE_URL');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!authorization || !url || !anonKey || !serviceKey) return json({ error: 'Unauthorized' }, 401);
+
+  const userClient = createClient(url, anonKey, { global: { headers: { Authorization: authorization } } });
+  const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const { data: authData } = await userClient.auth.getUser();
+  const actor = authData.user;
+  if (!actor) return json({ error: 'Unauthorized' }, 401);
+
+  const { data: actorAccess } = await admin.from('user_roles').select('role,status')
+    .eq('user_id', actor.id).single();
+  if (!actorAccess || actorAccess.status !== 'active' || !['admin', 'superadmin'].includes(actorAccess.role)) {
+    return json({ error: 'Доступ разрешён только администраторам.' }, 403);
+  }
+
+  const writeAudit = async (
+    eventType: string,
+    targetUserId: string | null,
+    severity: 'info' | 'warning' | 'critical',
+    details: Record<string, unknown>,
+  ) => {
+    await admin.from('audit_logs').insert({
+      actor_id: actor.id,
+      target_user_id: targetUserId,
+      event_type: eventType,
+      severity,
+      entity_type: 'user',
+      entity_id: targetUserId,
+      details,
+    });
+  };
+
+  try {
+    const body = await request.json();
+    const action = body.action as string;
+
+    if (action === 'list') {
+      const page = Math.max(1, Number(body.page) || 1);
+      const perPage = Math.min(100, Math.max(1, Number(body.perPage) || 50));
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+      if (error) return json({ error: error.message }, 400);
+      const ids = data.users.map((user) => user.id);
+      const { data: roles } = ids.length
+        ? await admin.from('user_roles').select('user_id,role,status,banned_until,ban_reason').in('user_id', ids)
+        : { data: [] };
+      const roleMap = new Map((roles ?? []).map((row) => [row.user_id, row]));
+      return json({
+        users: data.users.map((user) => ({
+          id: user.id,
+          email: user.email ?? 'Без email',
+          createdAt: user.created_at,
+          lastSignInAt: user.last_sign_in_at ?? null,
+          role: roleMap.get(user.id)?.role ?? 'user',
+          status: roleMap.get(user.id)?.status ?? 'active',
+          bannedUntil: roleMap.get(user.id)?.banned_until ?? null,
+          banReason: roleMap.get(user.id)?.ban_reason ?? null,
+        })),
+        page,
+        total: data.total,
+        actorRole: actorAccess.role,
+        actorId: actor.id,
+      });
+    }
+
+    if (action === 'logs') {
+      let query = admin.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200);
+      if (body.targetUserId) query = query.eq('target_user_id', body.targetUserId);
+      const { data, error } = await query;
+      if (error) return json({ error: error.message }, 400);
+      return json({ logs: data });
+    }
+
+    const targetUserId = String(body.targetUserId || '');
+    if (!targetUserId) return json({ error: 'Пользователь не указан.' }, 400);
+    if (targetUserId === actor.id) return json({ error: 'Нельзя выполнить это действие со своим аккаунтом.' }, 400);
+    const { data: targetAccess } = await admin.from('user_roles').select('role,status')
+      .eq('user_id', targetUserId).single();
+    if (!targetAccess) return json({ error: 'Пользователь не найден.' }, 404);
+    if (targetAccess.role === 'superadmin') return json({ error: 'SUPERADMIN защищён от изменений.' }, 403);
+    if (targetAccess.role === 'admin' && actorAccess.role !== 'superadmin') {
+      return json({ error: 'Только SUPERADMIN может управлять администраторами.' }, 403);
+    }
+    const { data: targetAuth } = await admin.auth.admin.getUserById(targetUserId);
+    const targetEmail = targetAuth.user?.email ?? null;
+
+    if (action === 'set-role') {
+      if (actorAccess.role !== 'superadmin') return json({ error: 'Только SUPERADMIN изменяет роли.' }, 403);
+      const role = body.role === 'admin' ? 'admin' : body.role === 'user' ? 'user' : null;
+      if (!role) return json({ error: 'Недопустимая роль.' }, 400);
+      const { error } = await admin.from('user_roles').update({ role, updated_at: new Date().toISOString() })
+        .eq('user_id', targetUserId);
+      if (error) return json({ error: error.message }, 400);
+      await writeAudit('user.role_changed', targetUserId, 'warning', {
+        target_email: targetEmail, previous_role: targetAccess.role, new_role: role,
+      });
+      return json({ success: true });
+    }
+
+    if (action === 'ban') {
+      const days = Math.min(3650, Math.max(1, Number(body.days) || 3650));
+      const reason = String(body.reason || '').trim().slice(0, 500);
+      if (!reason) return json({ error: 'Укажите причину блокировки.' }, 400);
+      const { error: authError } = await admin.auth.admin.updateUserById(targetUserId, {
+        ban_duration: `${days * 24}h`,
+      });
+      if (authError) return json({ error: authError.message }, 400);
+      const bannedUntil = new Date(Date.now() + days * 86_400_000).toISOString();
+      await admin.from('user_roles').update({
+        status: 'banned', banned_until: bannedUntil, ban_reason: reason, updated_at: new Date().toISOString(),
+      }).eq('user_id', targetUserId);
+      await writeAudit('user.banned', targetUserId, 'warning', {
+        target_email: targetEmail, reason, days, banned_until: bannedUntil,
+      });
+      return json({ success: true });
+    }
+
+    if (action === 'unban') {
+      const { error: authError } = await admin.auth.admin.updateUserById(targetUserId, { ban_duration: 'none' });
+      if (authError) return json({ error: authError.message }, 400);
+      await admin.from('user_roles').update({
+        status: 'active', banned_until: null, ban_reason: null, updated_at: new Date().toISOString(),
+      }).eq('user_id', targetUserId);
+      await writeAudit('user.unbanned', targetUserId, 'info', { target_email: targetEmail });
+      return json({ success: true });
+    }
+
+    if (action === 'delete') {
+      if (actorAccess.role !== 'superadmin') return json({ error: 'Только SUPERADMIN удаляет аккаунты.' }, 403);
+      const materialRows = await admin.from('material_files').select('storage_path,preview_storage_path')
+        .eq('user_id', targetUserId);
+      const conversionRows = await admin.from('conversion_jobs').select('input_storage_path,output_storage_path')
+        .eq('user_id', targetUserId);
+      const materialPaths = (materialRows.data ?? []).flatMap((row) =>
+        [row.storage_path, row.preview_storage_path].filter(Boolean) as string[]);
+      const conversionPaths = (conversionRows.data ?? []).flatMap((row) =>
+        [row.input_storage_path, row.output_storage_path].filter(Boolean) as string[]);
+      for (let index = 0; index < materialPaths.length; index += 100) {
+        await admin.storage.from('material-files').remove(materialPaths.slice(index, index + 100));
+      }
+      for (let index = 0; index < conversionPaths.length; index += 100) {
+        await admin.storage.from('conversion-files').remove(conversionPaths.slice(index, index + 100));
+      }
+      await writeAudit('user.deleted', targetUserId, 'critical', {
+        target_email: targetEmail, deleted_by: actor.email,
+      });
+      const { error } = await admin.auth.admin.deleteUser(targetUserId, false);
+      if (error) return json({ error: error.message }, 400);
+      return json({ success: true });
+    }
+
+    return json({ error: 'Unknown action' }, 400);
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : 'Unexpected error' }, 500);
+  }
+});

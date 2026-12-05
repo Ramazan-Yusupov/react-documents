@@ -1,0 +1,66 @@
+import { supabase } from '@/shared/config/supabase';
+import type { UserRole } from '@/features/account';
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  createdAt: string;
+  lastSignInAt: string | null;
+  role: UserRole;
+  status: 'active' | 'banned';
+  bannedUntil: string | null;
+  banReason: string | null;
+}
+
+export interface AuditLog {
+  id: number;
+  actor_id: string | null;
+  target_user_id: string | null;
+  event_type: string;
+  severity: 'info' | 'warning' | 'error' | 'critical';
+  request_id: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+async function invoke<T>(body: Record<string, unknown>): Promise<T> {
+  if (!supabase) throw new Error('Supabase не подключён.');
+  const { data, error } = await supabase.functions.invoke('admin-users', { body });
+  if (error || data?.error)
+    throw new Error(data?.error || error?.message || 'Ошибка админ-панели.');
+  return data as T;
+}
+
+export function getAdminUsers(page = 1) {
+  return invoke<{
+    users: AdminUser[];
+    page: number;
+    total: number;
+    actorRole: UserRole;
+    actorId: string;
+  }>({
+    action: 'list',
+    page,
+    perPage: 50,
+  });
+}
+
+export function getAuditLogs(targetUserId?: string) {
+  return invoke<{ logs: AuditLog[] }>({ action: 'logs', targetUserId });
+}
+
+export function setAdminUserRole(targetUserId: string, role: 'user' | 'admin') {
+  return invoke<{ success: true }>({ action: 'set-role', targetUserId, role });
+}
+
+export function banAdminUser(targetUserId: string, reason: string, days: number) {
+  return invoke<{ success: true }>({ action: 'ban', targetUserId, reason, days });
+}
+
+export function unbanAdminUser(targetUserId: string) {
+  return invoke<{ success: true }>({ action: 'unban', targetUserId });
+}
+
+export function deleteAdminUser(targetUserId: string) {
+  return invoke<{ success: true }>({ action: 'delete', targetUserId });
+}

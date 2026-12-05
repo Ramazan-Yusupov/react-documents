@@ -1,8 +1,14 @@
 import { PAGES } from '@/shared/config';
 import { cn } from '@/shared/lib';
-import { AccountAvatar } from '@/features/account';
+import { AccountAvatar, useUserRole } from '@/features/account';
 import type { ReactNode } from 'react';
-import { FaArrowRightArrowLeft, FaChartLine, FaGear, FaListCheck } from 'react-icons/fa6';
+import {
+  FaArrowRightArrowLeft,
+  FaChartLine,
+  FaGear,
+  FaListCheck,
+  FaUserShield,
+} from 'react-icons/fa6';
 import { NavLink } from 'react-router-dom';
 
 interface NavItem {
@@ -20,6 +26,11 @@ const ITEMS: NavItem[] = [
 
 /** Общая шапка с навигацией и профилем пользователя. */
 export function Navigation() {
+  const access = useUserRole();
+  const items =
+    access.role === 'admin' || access.role === 'superadmin'
+      ? [...ITEMS, { to: PAGES.ADMIN, label: 'Админ', icon: <FaUserShield /> }]
+      : ITEMS;
   return (
     <>
       <header className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-neutral-950/90 backdrop-blur">
@@ -28,7 +39,7 @@ export function Navigation() {
             <span className="mr-2 shrink-0 font-semibold text-white">Документы</span>
 
             <div className="hidden items-center gap-1 md:flex">
-              {ITEMS.map((item) => (
+              {items.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
@@ -61,8 +72,8 @@ export function Navigation() {
         aria-label="Основная навигация"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-neutral-950/95 backdrop-blur md:hidden"
       >
-        <ul className="grid grid-cols-4">
-          {ITEMS.map((item) => (
+        <ul className={cn('grid', items.length === 5 ? 'grid-cols-5' : 'grid-cols-4')}>
+          {items.map((item) => (
             <li key={item.to}>
               <NavLink
                 to={item.to}
