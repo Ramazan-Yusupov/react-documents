@@ -56,7 +56,54 @@ async function invoke<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-export function getAdminUsers(page = 1, revealCode?: string) {
+const activationStorageKey = 'superadmin-activation';
+
+interface StoredActivation {
+  token: string;
+  expiresAt: number;
+}
+
+function readActivation(): StoredActivation | null {
+  try {
+    const value = sessionStorage.getItem(activationStorageKey);
+    if (!value) return null;
+    const activation = JSON.parse(value) as StoredActivation;
+    if (!activation.token || activation.expiresAt <= Date.now()) {
+      sessionStorage.removeItem(activationStorageKey);
+      return null;
+    }
+    return activation;
+  } catch {
+    return null;
+  }
+}
+
+function activationToken() {
+  return readActivation()?.token;
+}
+
+export function isSuperadminActivated() {
+  return Boolean(readActivation());
+}
+
+export function clearSuperadminActivation() {
+  sessionStorage.removeItem(activationStorageKey);
+}
+
+export async function activateSuperadmin(code: string) {
+  const result = await invoke<{
+    revealed: true;
+    activationToken: string;
+    expiresAt: number;
+  }>({ action: 'activate-superadmin', code });
+  sessionStorage.setItem(
+    activationStorageKey,
+    JSON.stringify({ token: result.activationToken, expiresAt: result.expiresAt }),
+  );
+  return result;
+}
+
+export function getAdminUsers(page = 1) {
   return invoke<{
     users: AdminUser[];
     page: number;
@@ -68,28 +115,33 @@ export function getAdminUsers(page = 1, revealCode?: string) {
     action: 'list',
     page,
     perPage: 50,
-    revealCode,
+    activationToken: activationToken(),
   });
 }
 
 export function revealSuperadminNavigation(revealCode: string) {
-  return invoke<{ revealed: boolean }>({ action: 'reveal-navigation', revealCode });
+  return activateSuperadmin(revealCode);
 }
 
 export function getAdminStats() {
   return invoke<{ stats: AdminStats }>({ action: 'stats' });
 }
 
-export function getAuditLogs(targetUserId?: string, revealCode?: string) {
+export function getAuditLogs(targetUserId?: string) {
   return invoke<{ logs: AuditLog[]; selfRevealed: boolean }>({
     action: 'logs',
     targetUserId,
-    revealCode,
+    activationToken: activationToken(),
   });
 }
 
 export function setAdminUserRole(targetUserId: string, role: 'user' | 'admin') {
-  return invoke<{ success: true }>({ action: 'set-role', targetUserId, role });
+  return invoke<{ success: true }>({
+    action: 'set-role',
+    targetUserId,
+    role,
+    activationToken: activationToken(),
+  });
 }
 
 export function setAdminUserQuotas(
@@ -100,17 +152,36 @@ export function setAdminUserQuotas(
     monthlyConversionLimit: number;
   },
 ) {
-  return invoke<{ success: true }>({ action: 'set-quotas', targetUserId, ...quotas });
+  return invoke<{ success: true }>({
+    action: 'set-quotas',
+    targetUserId,
+    ...quotas,
+    activationToken: activationToken(),
+  });
 }
 
 export function banAdminUser(targetUserId: string, reason: string, days: number) {
-  return invoke<{ success: true }>({ action: 'ban', targetUserId, reason, days });
+  return invoke<{ success: true }>({
+    action: 'ban',
+    targetUserId,
+    reason,
+    days,
+    activationToken: activationToken(),
+  });
 }
 
 export function unbanAdminUser(targetUserId: string) {
-  return invoke<{ success: true }>({ action: 'unban', targetUserId });
+  return invoke<{ success: true }>({
+    action: 'unban',
+    targetUserId,
+    activationToken: activationToken(),
+  });
 }
 
 export function deleteAdminUser(targetUserId: string) {
-  return invoke<{ success: true }>({ action: 'delete', targetUserId });
+  return invoke<{ success: true }>({
+    action: 'delete',
+    targetUserId,
+    activationToken: activationToken(),
+  });
 }

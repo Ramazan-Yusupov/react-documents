@@ -12,6 +12,63 @@ function json(body: unknown, status = 200) {
   });
 }
 
+const encoder = new TextEncoder();
+
+function toBase64Url(value: Uint8Array | string) {
+  const bytes = typeof value === 'string' ? encoder.encode(value) : value;
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+}
+
+function fromBase64Url(value: string) {
+  const base64 = value
+    .replaceAll('-', '+')
+    .replaceAll('_', '/')
+    .padEnd(Math.ceil(value.length / 4) * 4, '=');
+  return atob(base64);
+}
+
+async function signActivation(payload: string, secret: string) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return toBase64Url(
+    new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(payload))),
+  );
+}
+
+async function createActivationToken(userId: string, secret: string) {
+  const expiresAt = Date.now() + 15 * 60 * 1000;
+  const payload = toBase64Url(JSON.stringify({ userId, expiresAt }));
+  return { token: `${payload}.${await signActivation(payload, secret)}`, expiresAt };
+}
+
+async function verifyActivationToken(token: unknown, userId: string, secret: string) {
+  if (typeof token !== 'string') return false;
+  const [payload, signature, extra] = token.split('.');
+  if (!payload || !signature || extra) return false;
+  const expected = await signActivation(payload, secret);
+  const expectedBytes = encoder.encode(expected);
+  const actualBytes = encoder.encode(signature);
+  if (expectedBytes.length !== actualBytes.length) return false;
+  let difference = 0;
+  for (let index = 0; index < expectedBytes.length; index += 1) {
+    difference |= expectedBytes[index] ^ actualBytes[index];
+  }
+  if (difference !== 0) return false;
+  try {
+    const data = JSON.parse(fromBase64Url(payload));
+    return data.userId === userId && Number(data.expiresAt) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -20,7 +77,8 @@ Deno.serve(async (request) => {
   const url = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  const revealSecret = Deno.env.get('ADMIN_SELF_REVEAL_CODE');
+  const superadminSecret =
+    Deno.env.get('SUPERADMIN_ACTION_CODE') ?? Deno.env.get('ADMIN_SELF_REVEAL_CODE');
   if (!authorization || !url || !anonKey || !serviceKey)
     return json({ error: 'Unauthorized' }, 401);
 
@@ -72,13 +130,27 @@ Deno.serve(async (request) => {
   try {
     const body = await request.json();
     const action = body.action as string;
-    const selfRevealed =
+    const activated =
       actorAccess.role === 'superadmin' &&
-      Boolean(revealSecret) &&
-      String(body.revealCode || '') === revealSecret;
+      Boolean(superadminSecret) &&
+      (await verifyActivationToken(body.activationToken, actor.id, superadminSecret!));
 
-    if (action === 'reveal-navigation') {
-      return json({ revealed: selfRevealed });
+    if (action === 'activate-superadmin' || action === 'reveal-navigation') {
+      if (actorAccess.role !== 'superadmin') return json({ error: 'Доступ запрещён.' }, 403);
+      if (!superadminSecret) return json({ error: 'Код SUPERADMIN не настроен.' }, 503);
+      if (String(body.code || body.revealCode || '') !== superadminSecret) {
+        await writeAudit('superadmin.activation_failed', actor.id, 'warning', {});
+        return json({ error: 'Неверный код SUPERADMIN.' }, 403);
+      }
+      const activation = await createActivationToken(actor.id, superadminSecret);
+      await writeAudit('superadmin.activated', actor.id, 'info', {
+        expires_at: new Date(activation.expiresAt).toISOString(),
+      });
+      return json({
+        revealed: true,
+        activationToken: activation.token,
+        expiresAt: activation.expiresAt,
+      });
     }
 
     if (action === 'stats') {
@@ -112,7 +184,7 @@ Deno.serve(async (request) => {
       const visibleUsers = data.users.filter((user) => {
         const role = roleMap.get(user.id)?.role ?? 'user';
         if (role !== 'superadmin') return true;
-        return selfRevealed && user.id === actor.id;
+        return activated && user.id === actor.id;
       });
       return json({
         users: visibleUsers.map((user) => ({
@@ -133,7 +205,7 @@ Deno.serve(async (request) => {
         total: data.total,
         actorRole: actorAccess.role,
         actorId: actor.id,
-        selfRevealed,
+        selfRevealed: activated,
       });
     }
 
@@ -151,15 +223,15 @@ Deno.serve(async (request) => {
         .select('user_id')
         .eq('role', 'superadmin');
       const superIds = new Set((superRows ?? []).map((row) => row.user_id));
-      if (body.targetUserId && superIds.has(body.targetUserId) && !selfRevealed) {
+      if (body.targetUserId && superIds.has(body.targetUserId) && !activated) {
         return json({ error: 'Данные SUPERADMIN скрыты.' }, 403);
       }
-      const logs = selfRevealed
+      const logs = activated
         ? (data ?? [])
         : (data ?? []).filter(
             (log) => !superIds.has(log.actor_id ?? '') && !superIds.has(log.target_user_id ?? ''),
           );
-      return json({ logs, selfRevealed });
+      return json({ logs, selfRevealed: activated });
     }
 
     if (actorAccess.role !== 'superadmin') {
@@ -167,6 +239,10 @@ Deno.serve(async (request) => {
         { error: 'ADMIN имеет доступ только к просмотру пользователей и журналов.' },
         403,
       );
+    }
+
+    if (!activated) {
+      return json({ error: 'Подтвердите действие кодом SUPERADMIN.' }, 403);
     }
 
     const targetUserId = String(body.targetUserId || '');

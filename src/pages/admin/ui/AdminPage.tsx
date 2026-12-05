@@ -1,10 +1,12 @@
 import { useUserRole, type UserRole } from '@/features/account';
 import {
+  activateSuperadmin,
   banAdminUser,
   deleteAdminUser,
   getAdminStats,
   getAdminUsers,
   getAuditLogs,
+  isSuperadminActivated,
   setAdminUserQuotas,
   setAdminUserRole,
   unbanAdminUser,
@@ -39,6 +41,8 @@ export function AdminPage() {
     );
   if (access.role !== 'admin' && access.role !== 'superadmin')
     return <Navigate to={PAGES.TODAY} replace />;
+  if (access.role === 'superadmin' && !isSuperadminActivated())
+    return <Navigate to={PAGES.TODAY} replace />;
   return <AdminPanel actorRole={access.role} />;
 }
 
@@ -51,13 +55,19 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [revealCode, setRevealCode] = useState<string>();
+  const [accessCode, setAccessCode] = useState('');
+  const [isActivating, setIsActivating] = useState(false);
+  const [pendingAction, setPendingAction] = useState<{
+    action: () => Promise<unknown>;
+    success: string;
+    resolve: (completed: boolean) => void;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const loadUsers = async () => {
     setIsLoading(true);
     try {
-      const result = await getAdminUsers(1, revealCode);
+      const result = await getAdminUsers(1);
       setUsers(result.users);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось загрузить пользователей.');
@@ -69,7 +79,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   const loadLogs = async (targetUserId?: string) => {
     setIsLoading(true);
     try {
-      const result = await getAuditLogs(targetUserId, revealCode);
+      const result = await getAuditLogs(targetUserId);
       setLogs(result.logs);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось загрузить журнал.');
@@ -94,7 +104,9 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     let active = true;
     void getAdminUsers()
       .then((result) => {
-        if (active) setUsers(result.users);
+        if (active) {
+          setUsers(result.users);
+        }
       })
       .catch((error: unknown) => {
         if (active)
@@ -110,25 +122,15 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     };
   }, []);
 
-  useEffect(() => {
-    const query = search.trim();
-    if (query.length !== 4) return;
-    const timer = window.setTimeout(() => {
-      void getAdminUsers(1, query)
-        .then((result) => {
-          setUsers(result.users);
-          setRevealCode(result.selfRevealed ? query : undefined);
-        })
-        .catch(() => setRevealCode(undefined));
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [search]);
-
-  const changeSearch = (value: string) => {
-    setSearch(value);
-    if (revealCode && value.trim() !== revealCode) {
-      setRevealCode(undefined);
-      void getAdminUsers().then((result) => setUsers(result.users));
+  const revealSelfFromSearch = async () => {
+    if (actorRole !== 'superadmin' || !search.trim()) return;
+    try {
+      await activateSuperadmin(search.trim());
+      setSearch('');
+      await loadUsers();
+      toast.success('Управление SUPERADMIN активировано на 15 минут.');
+    } catch {
+      // Обычный поисковый запрос не должен показывать ошибку доступа.
     }
   };
 
@@ -136,13 +138,11 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     const query = search.trim().toLowerCase();
     return users.filter(
       (user) =>
-        (revealCode && query === revealCode
-          ? user.role === 'superadmin'
-          : !query || user.email.toLowerCase().includes(query) || user.id.includes(query)) &&
+        (!query || user.email.toLowerCase().includes(query) || user.id.includes(query)) &&
         (roleFilter === 'all' || user.role === roleFilter) &&
         (statusFilter === 'all' || user.status === statusFilter),
     );
-  }, [users, search, roleFilter, statusFilter, revealCode]);
+  }, [users, search, roleFilter, statusFilter]);
 
   const openUserLog = (user: AdminUser) => {
     setSelectedUser(user);
@@ -150,14 +150,46 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     void loadLogs(user.id);
   };
 
-  const runAction = async (action: () => Promise<unknown>, success: string) => {
+  const executeAction = async (action: () => Promise<unknown>, success: string) => {
     try {
       await action();
       toast.success(success);
       await loadUsers();
       if (view === 'audit') await loadLogs(selectedUser?.id);
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Операция не выполнена.');
+      return false;
+    }
+  };
+
+  const runAction = (action: () => Promise<unknown>, success: string): Promise<boolean> => {
+    if (actorRole !== 'superadmin' || isSuperadminActivated()) {
+      return executeAction(action, success);
+    }
+    return new Promise((resolve) => setPendingAction({ action, success, resolve }));
+  };
+
+  const closeActivation = () => {
+    pendingAction?.resolve(false);
+    setPendingAction(null);
+    setAccessCode('');
+  };
+
+  const confirmActivation = async () => {
+    if (!pendingAction || !accessCode.trim()) return;
+    setIsActivating(true);
+    try {
+      await activateSuperadmin(accessCode.trim());
+      const pending = pendingAction;
+      setPendingAction(null);
+      setAccessCode('');
+      const completed = await executeAction(pending.action, pending.success);
+      pending.resolve(completed);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Неверный код SUPERADMIN.');
+    } finally {
+      setIsActivating(false);
     }
   };
 
@@ -222,7 +254,10 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
               aria-label="Поиск пользователей"
               placeholder="Поиск по email или ID…"
               value={search}
-              onChange={(event) => changeSearch(event.target.value)}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void revealSelfFromSearch();
+              }}
             />
             <Select
               aria-label="Фильтр по роли"
@@ -288,6 +323,41 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
       ) : (
         <StatsPanel stats={stats} isLoading={isLoading} onRefresh={loadStats} />
       )}
+
+      <Modal
+        open={Boolean(pendingAction)}
+        onClose={closeActivation}
+        title="Подтверждение SUPERADMIN"
+      >
+        <div className="grid gap-4">
+          <p className="text-sm text-gray-400">
+            Введите дополнительный код, чтобы активировать управляющие действия на 15 минут.
+          </p>
+          <Input
+            autoFocus
+            label="Код SUPERADMIN"
+            type="password"
+            autoComplete="off"
+            value={accessCode}
+            onChange={(event) => setAccessCode(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void confirmActivation();
+            }}
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button variant="ghost" disabled={isActivating} onClick={closeActivation}>
+              Отмена
+            </Button>
+            <Button
+              variant="primary"
+              disabled={isActivating || !accessCode.trim()}
+              onClick={() => void confirmActivation()}
+            >
+              {isActivating ? 'Проверка…' : 'Активировать'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -435,7 +505,7 @@ function UserRow({
   user: AdminUser;
   actorRole: 'admin' | 'superadmin';
   onLog: (user: AdminUser) => void;
-  onAction: (action: () => Promise<unknown>, success: string) => Promise<void>;
+  onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
 }) {
   const protectedUser = user.role === 'superadmin';
   const changeRole = (role: string) => {
@@ -568,7 +638,7 @@ function QuotaEditor({
   onAction,
 }: {
   user: AdminUser;
-  onAction: (action: () => Promise<unknown>, success: string) => Promise<void>;
+  onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   const [storageGb, setStorageGb] = useState(user.materialStorageLimitBytes / 1024 ** 3);
@@ -590,7 +660,7 @@ function QuotaEditor({
       toast.error('Количество конвертаций: от 0 до 10 000.');
       return;
     }
-    await onAction(
+    const completed = await onAction(
       () =>
         setAdminUserQuotas(user.id, {
           materialStorageLimitBytes,
@@ -599,7 +669,7 @@ function QuotaEditor({
         }),
       'Лимиты пользователя обновлены.',
     );
-    setOpen(false);
+    if (completed) setOpen(false);
   };
 
   return (

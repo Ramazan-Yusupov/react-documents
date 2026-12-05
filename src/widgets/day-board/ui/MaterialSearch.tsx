@@ -26,10 +26,9 @@ export function MaterialSearch({
   const dayOverrides = usePlanStore((state) => state.dayOverrides);
   const normalizedQuery = query.trim().toLocaleLowerCase('ru-RU');
 
-  const changeQuery = (value: string) => {
-    onQueryChange(value);
-    const possibleCode = value.trim();
-    if (possibleCode.length !== 4) return;
+  const revealAdmin = () => {
+    const possibleCode = query.trim();
+    if (!possibleCode) return;
     void revealSuperadminNavigation(possibleCode)
       .then(({ revealed }) => {
         if (!revealed) return;
@@ -89,7 +88,10 @@ export function MaterialSearch({
           placeholder="Поиск карточек, материалов, заметок и файлов..."
           value={query}
           onFocus={onActivate}
-          onChange={(event) => changeQuery(event.target.value)}
+          onChange={(event) => onQueryChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') revealAdmin();
+          }}
           onClear={() => onQueryChange('')}
           iconLeft={<FaMagnifyingGlass size={14} />}
           wrapperClassName="min-w-0 flex-1"

@@ -1,6 +1,7 @@
 import { PAGES } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { AccountAvatar, useAccount, useUserRole } from '@/features/account';
+import { isSuperadminActivated } from '@/features/admin';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   FaArrowRightArrowLeft,
@@ -29,7 +30,9 @@ export function Navigation() {
   const access = useUserRole();
   const account = useAccount();
   const accountSessionKey = account ? `${account.id}:${account.last_sign_in_at ?? ''}` : '';
-  const [revealedSessionKey, setRevealedSessionKey] = useState('');
+  const [revealedSessionKey, setRevealedSessionKey] = useState(() =>
+    isSuperadminActivated() ? accountSessionKey : '',
+  );
 
   useEffect(() => {
     const reveal = () => setRevealedSessionKey(accountSessionKey);
