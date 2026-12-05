@@ -23,13 +23,14 @@ import {
   FaChartSimple,
   FaDownload,
   FaRotate,
+  FaShieldHalved,
   FaSliders,
   FaTrash,
   FaUserShield,
 } from 'react-icons/fa6';
 import { Navigate } from 'react-router-dom';
 
-type View = 'users' | 'audit' | 'stats';
+type View = 'users' | 'audit' | 'security' | 'stats';
 
 export function AdminPage() {
   const access = useUserRole();
@@ -211,6 +212,18 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
       <div className="flex gap-2 border-b border-white/10 pb-3">
         <Button
           size="sm"
+          variant={view === 'security' ? 'primary' : 'ghost'}
+          icon={<FaShieldHalved />}
+          onClick={() => {
+            setView('security');
+            setSelectedUser(null);
+            void loadLogs();
+          }}
+        >
+          Безопасность
+        </Button>
+        <Button
+          size="sm"
           variant={view === 'users' ? 'primary' : 'ghost'}
           icon={<FaUserShield />}
           onClick={() => {
@@ -319,6 +332,14 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
                 }
               : undefined
           }
+        />
+      ) : view === 'security' ? (
+        <AuditList
+          key="security"
+          logs={logs}
+          isLoading={isLoading}
+          selectedUser={null}
+          securityOnly
         />
       ) : (
         <StatsPanel stats={stats} isLoading={isLoading} onRefresh={loadStats} />
@@ -747,11 +768,13 @@ function AuditList({
   isLoading,
   selectedUser,
   onBack,
+  securityOnly = false,
 }: {
   logs: AuditLog[];
   isLoading: boolean;
   selectedUser: AdminUser | null;
   onBack?: () => void;
+  securityOnly?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [eventFilter, setEventFilter] = useState('all');
@@ -760,20 +783,29 @@ function AuditList({
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 10;
+  const scopedLogs = useMemo(
+    () =>
+      securityOnly
+        ? logs.filter(
+            (log) => log.event_type.startsWith('auth.') || log.event_type.startsWith('superadmin.'),
+          )
+        : logs,
+    [logs, securityOnly],
+  );
 
   const eventOptions = useMemo(
     () =>
-      [...new Set(logs.map((log) => log.event_type))]
+      [...new Set(scopedLogs.map((log) => log.event_type))]
         .sort((left, right) => eventLabel(left).localeCompare(eventLabel(right), 'ru'))
         .map((value) => ({ value, label: eventLabel(value) })),
-    [logs],
+    [scopedLogs],
   );
 
   const filteredLogs = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     const from = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
     const to = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
-    return logs.filter((log) => {
+    return scopedLogs.filter((log) => {
       const createdAt = new Date(log.created_at).getTime();
       const searchable =
         `${eventLabel(log.event_type)} ${log.event_type} ${JSON.stringify(log.details)}`.toLowerCase();
@@ -785,7 +817,7 @@ function AuditList({
         (to === null || createdAt <= to)
       );
     });
-  }, [logs, query, eventFilter, severityFilter, dateFrom, dateTo]);
+  }, [scopedLogs, query, eventFilter, severityFilter, dateFrom, dateTo]);
 
   const pageCount = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -804,7 +836,7 @@ function AuditList({
   };
   const exportLogs = (format: 'json' | 'csv') => {
     const date = new Date().toISOString().slice(0, 10);
-    const scope = selectedUser ? `user-${selectedUser.id}` : 'all';
+    const scope = selectedUser ? `user-${selectedUser.id}` : securityOnly ? 'security' : 'all';
     const content =
       format === 'json' ? JSON.stringify(filteredLogs, null, 2) : auditLogsToCsv(filteredLogs);
     const blob = new Blob([content], {
@@ -823,9 +855,17 @@ function AuditList({
       <div className="flex items-center justify-between border-b border-white/10 p-4">
         <div>
           <h2 className="font-bold text-white">
-            {selectedUser ? `Журнал: ${selectedUser.email}` : 'Общий журнал событий'}
+            {selectedUser
+              ? `Журнал: ${selectedUser.email}`
+              : securityOnly
+                ? 'Журнал безопасности'
+                : 'Общий журнал событий'}
           </h2>
-          <p className="text-xs text-gray-500">Последние 200 действий и системных событий</p>
+          <p className="text-xs text-gray-500">
+            {securityOnly
+              ? 'Попытки входа, временные ограничения и действия SUPERADMIN'
+              : 'Последние 200 действий и системных событий'}
+          </p>
         </div>
         {onBack && (
           <Button size="sm" variant="ghost" onClick={onBack}>
@@ -902,7 +942,7 @@ function AuditList({
       </div>
       {isLoading ? (
         <p className="p-8 text-center text-gray-400">Загрузка…</p>
-      ) : logs.length === 0 ? (
+      ) : scopedLogs.length === 0 ? (
         <p className="p-8 text-center text-gray-500">Событий пока нет</p>
       ) : filteredLogs.length === 0 ? (
         <p className="p-8 text-center text-gray-500">По заданным условиям событий нет</p>
@@ -973,7 +1013,7 @@ function AuditRow({ log }: { log: AuditLog }) {
               <p className="text-[11px] uppercase tracking-wide text-gray-600">
                 {detailLabel(key)}
               </p>
-              <p className="mt-1 break-words text-sm text-gray-200">{detailValue(value)}</p>
+              <p className="mt-1 break-words text-sm text-gray-200">{detailValue(key, value)}</p>
             </div>
           ))
         )}
@@ -1016,10 +1056,18 @@ function detailLabel(key: string) {
     target_format: 'Новый формат',
     status: 'Статус',
     method: 'Способ подтверждения',
+    login: 'Логин или почта',
+    stage: 'Этап входа',
+    ip_address: 'IP-адрес',
+    user_agent: 'Браузер и устройство',
     previous: 'Предыдущие лимиты',
     material_storage_limit_bytes: 'Хранилище, байт',
     max_file_size_bytes: 'Максимальный файл, байт',
     monthly_conversion_limit: 'Конвертации в месяц',
+    size_bytes: 'Размер файла',
+    file_size_bytes: 'Размер файла',
+    mime_type: 'MIME-тип',
+    day_number: 'Номер дня',
   };
   return labels[key] ?? key.replaceAll('_', ' ');
 }
@@ -1039,8 +1087,11 @@ function auditLogsToCsv(logs: AuditLog[]) {
     .join('\r\n')}`;
 }
 
-function detailValue(value: unknown) {
+function detailValue(key: string, value: unknown) {
   if (value === null || value === undefined || value === '') return 'не указано';
+  if (key.endsWith('_bytes') && Number.isFinite(Number(value))) {
+    return formatBytes(Number(value));
+  }
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) {
     return formatDate(value);
   }
@@ -1060,6 +1111,11 @@ function eventLabel(event: string) {
     'user.deleted': 'Удаление пользователя',
     'user.quotas_changed': 'Изменение лимитов',
     'auth.login_verified': 'Подтверждённый вход',
+    'auth.login_success': 'Успешный этап входа',
+    'auth.login_failed': 'Неудачная попытка входа',
+    'auth.login_blocked': 'Вход временно ограничен',
+    'superadmin.activated': 'Активация SUPERADMIN',
+    'superadmin.activation_failed': 'Неудачная активация SUPERADMIN',
     'plan.created': 'Создание данных пользователя',
     'plan.updated': 'Изменение карточек и материалов',
     'file.uploaded': 'Загрузка файла',

@@ -26,6 +26,18 @@ function sessionIdFromJwt(authorization: string) {
   }
 }
 
+function requestMetadata(request: Request) {
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return {
+    ipAddress:
+      request.headers.get('cf-connecting-ip') ||
+      request.headers.get('x-real-ip') ||
+      forwarded ||
+      'unknown',
+    userAgent: (request.headers.get('user-agent') || 'unknown').slice(0, 500),
+  };
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -38,10 +50,82 @@ Deno.serve(async (request) => {
   const admin = createClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+  const metadata = requestMetadata(request);
 
   try {
     const body = await request.json();
     const action = String(body.action || '');
+
+    const resolveUserId = async (login: string) => {
+      if (!login.includes('@')) {
+        const { data } = await admin
+          .from('user_profiles')
+          .select('user_id')
+          .eq('username', login)
+          .maybeSingle();
+        return data?.user_id ?? null;
+      }
+      const { data } = await admin.rpc('resolve_auth_user_id_by_email', {
+        account_email: login,
+      });
+      return typeof data === 'string' ? data : null;
+    };
+
+    const recordAttempt = async ({
+      login,
+      userId,
+      stage,
+      outcome,
+      reason,
+    }: {
+      login: string;
+      userId: string | null;
+      stage: 'password' | 'otp' | 'session';
+      outcome: 'success' | 'failed' | 'blocked';
+      reason?: string;
+    }) => {
+      await admin.from('auth_login_attempts').insert({
+        user_id: userId,
+        login_identifier: login.slice(0, 254),
+        stage,
+        outcome,
+        reason: reason?.slice(0, 300) ?? null,
+        ip_address: metadata.ipAddress.slice(0, 100),
+        user_agent: metadata.userAgent,
+      });
+      await admin.from('audit_logs').insert({
+        actor_id: outcome === 'success' ? userId : null,
+        target_user_id: userId,
+        event_type:
+          outcome === 'success'
+            ? 'auth.login_success'
+            : outcome === 'blocked'
+              ? 'auth.login_blocked'
+              : 'auth.login_failed',
+        severity: outcome === 'success' ? 'info' : 'warning',
+        entity_type: 'auth',
+        entity_id: userId,
+        details: {
+          login,
+          stage,
+          reason: reason ?? null,
+          ip_address: metadata.ipAddress,
+          user_agent: metadata.userAgent,
+        },
+      });
+    };
+
+    const isTemporarilyBlocked = async (login: string) => {
+      const since = new Date(Date.now() - 15 * 60_000).toISOString();
+      const { count } = await admin
+        .from('auth_login_attempts')
+        .select('id', { head: true, count: 'exact' })
+        .eq('login_identifier', login)
+        .eq('ip_address', metadata.ipAddress)
+        .eq('outcome', 'failed')
+        .gte('created_at', since);
+      return (count ?? 0) >= 5;
+    };
 
     if (action === 'start') {
       const login = String(body.login || body.email || '')
@@ -50,6 +134,21 @@ Deno.serve(async (request) => {
       const password = String(body.password || '');
       if (!login || !password) return json({ error: 'Укажите логин и пароль.' }, 400);
 
+      const resolvedUserId = await resolveUserId(login);
+      if (await isTemporarilyBlocked(login)) {
+        await recordAttempt({
+          login,
+          userId: resolvedUserId,
+          stage: 'password',
+          outcome: 'blocked',
+          reason: 'Слишком много неудачных попыток за 15 минут',
+        });
+        return json(
+          { error: 'Слишком много неудачных попыток. Повторите вход через 15 минут.' },
+          429,
+        );
+      }
+
       let email = login;
       if (!login.includes('@')) {
         const { data: profile } = await admin
@@ -57,11 +156,29 @@ Deno.serve(async (request) => {
           .select('user_id')
           .eq('username', login)
           .maybeSingle();
-        if (!profile) return json({ error: 'Неверный логин или пароль.' }, 400);
+        if (!profile) {
+          await recordAttempt({
+            login,
+            userId: null,
+            stage: 'password',
+            outcome: 'failed',
+            reason: 'Пользователь не найден',
+          });
+          return json({ error: 'Неверный логин или пароль.' }, 400);
+        }
         const { data: account } = await admin.auth.admin.getUserById(profile.user_id);
         email = account.user?.email?.toLowerCase() ?? '';
       }
-      if (!email) return json({ error: 'Неверный логин или пароль.' }, 400);
+      if (!email) {
+        await recordAttempt({
+          login,
+          userId: resolvedUserId,
+          stage: 'password',
+          outcome: 'failed',
+          reason: 'Почта аккаунта не найдена',
+        });
+        return json({ error: 'Неверный логин или пароль.' }, 400);
+      }
 
       const passwordClient = createClient(url, anonKey, {
         auth: { autoRefreshToken: false, persistSession: false },
@@ -69,8 +186,23 @@ Deno.serve(async (request) => {
       const { data: passwordData, error: passwordError } =
         await passwordClient.auth.signInWithPassword({ email, password });
       if (passwordError || !passwordData.user) {
+        await recordAttempt({
+          login,
+          userId: resolvedUserId,
+          stage: 'password',
+          outcome: 'failed',
+          reason: 'Неверный пароль',
+        });
         return json({ error: 'Неверная почта или пароль.' }, 400);
       }
+
+      await recordAttempt({
+        login,
+        userId: passwordData.user.id,
+        stage: 'password',
+        outcome: 'success',
+        reason: 'Пароль подтверждён, ожидается OTP',
+      });
 
       const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
       const { error: challengeError } = await admin.from('auth_login_challenges').upsert({
@@ -94,6 +226,21 @@ Deno.serve(async (request) => {
         return json({ error: 'Не удалось отправить код. Попробуйте позже.' }, 400);
       }
       return json({ success: true, expiresIn: 600, email });
+    }
+
+    if (action === 'otp-failed') {
+      const login = String(body.email || '')
+        .trim()
+        .toLowerCase();
+      if (!login) return json({ success: true });
+      await recordAttempt({
+        login,
+        userId: await resolveUserId(login),
+        stage: 'otp',
+        outcome: 'failed',
+        reason: 'Неверный или истёкший одноразовый код',
+      });
+      return json({ success: true });
     }
 
     if (action === 'complete') {
@@ -126,14 +273,12 @@ Deno.serve(async (request) => {
       });
       if (error) return json({ error: 'Не удалось завершить подтверждение входа.' }, 500);
       await admin.from('auth_login_challenges').delete().eq('user_id', data.user.id);
-      await admin.from('audit_logs').insert({
-        actor_id: data.user.id,
-        target_user_id: data.user.id,
-        event_type: 'auth.login_verified',
-        severity: 'info',
-        entity_type: 'auth_session',
-        entity_id: session,
-        details: { method: 'password_email_otp' },
+      await recordAttempt({
+        login: data.user.email?.toLowerCase() ?? data.user.id,
+        userId: data.user.id,
+        stage: 'session',
+        outcome: 'success',
+        reason: 'Пароль и OTP подтверждены',
       });
       return json({ success: true });
     }

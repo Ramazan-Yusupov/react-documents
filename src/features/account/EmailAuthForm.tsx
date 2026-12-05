@@ -79,7 +79,12 @@ export function EmailAuthForm({
           token: code.trim(),
           type: 'email',
         });
-        if (verifyError) throw verifyError;
+        if (verifyError) {
+          await supabase.functions.invoke('email-login', {
+            body: { action: 'otp-failed', email: verifiedEmail },
+          });
+          throw verifyError;
+        }
         const { data, error: completeError } = await supabase.functions.invoke('email-login', {
           body: { action: 'complete' },
         });
