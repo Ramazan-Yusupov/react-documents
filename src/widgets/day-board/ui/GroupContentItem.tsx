@@ -26,10 +26,12 @@ export function GroupContentItem({ day, group, tasks, highlightTarget }: GroupCo
 
     return Number(secondHasFiles) - Number(firstHasFiles);
   });
-  const containsHighlightedTask = tasks.some((task) => highlightTarget === `task:${task.id}`);
-  const visibleTasks = hasHiddenMaterials && !materialsExpanded && !containsHighlightedTask
-    ? sortedTasks.slice(0, COLLAPSED_MATERIALS_COUNT)
-    : sortedTasks;
+  const highlightedTask = sortedTasks.find((task) => highlightTarget === `task:${task.id}`);
+  const collapsedTasks = sortedTasks.slice(0, COLLAPSED_MATERIALS_COUNT);
+  const visibleCollapsedTasks = highlightedTask && !collapsedTasks.includes(highlightedTask)
+    ? [...collapsedTasks.slice(0, COLLAPSED_MATERIALS_COUNT - 1), highlightedTask]
+    : collapsedTasks;
+  const visibleTasks = hasHiddenMaterials && !materialsExpanded ? visibleCollapsedTasks : sortedTasks;
 
   return (
     <section className="flex flex-col gap-3 rounded-2xl border-2 border-slate-800 p-3 pl-10">
