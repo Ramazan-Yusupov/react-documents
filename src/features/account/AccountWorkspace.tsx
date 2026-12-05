@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { supabase } from '@/shared/config/supabase';
 import { Button } from '@/shared/ui';
-import { createInitialPlan, usePlanStore } from '@/entities/plan';
-import { createInitialProgress, useProgressStore } from '@/entities/progress';
-import { DEFAULT_SETTINGS, useSettingsStore } from '@/entities/settings';
-import { createInitialMicroBreaks, useMicroBreakStore } from '@/entities/micro-breaks';
+import { usePlanStore } from '@/entities/plan';
+import { useProgressStore } from '@/entities/progress';
+import { useSettingsStore } from '@/entities/settings';
+import { useMicroBreakStore } from '@/entities/micro-breaks';
 import { snapshot, restore, validateBackup } from '@/features/backup';
 import { useAccount } from './useAccount';
 import { AccountSavingContext } from './AccountSavingContext';
@@ -16,12 +16,9 @@ type Write = { base: string | null; revision: string; payload: Snapshot };
 const memoryOnly = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
 function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }) {
-  const [state, setState] = useState<'loading' | 'choose' | 'ready' | 'error' | 'conflict'>(
-    'loading',
-  );
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [message, setMessage] = useState('');
   const [retry, setRetry] = useState(0);
-  const choose = useRef<(local: boolean) => void>(() => {});
   const key = 'planer-pending-v1:' + id;
 
   function retryLoad() {
@@ -75,7 +72,9 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
                 .single();
           if (!active) return;
           if (result.error?.code === '23505' || (!result.error && !result.data)) {
-            setState('conflict');
+            // Другая вкладка успела записать изменения. Повторная загрузка
+            // автоматически сравнит снимки и продолжит с более свежим.
+            setRetry((attempt) => attempt + 1);
             return;
           }
           if (result.error) throw new Error(result.error.message);
@@ -115,7 +114,20 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
         // The plan remains usable offline; another sync attempt will run after the next sign-in.
       });
     }
+    async function waitForVerifiedSession() {
+      for (let attempt = 0; attempt < 40 && active; attempt += 1) {
+        const { data, error } = await client.rpc('current_session_is_verified');
+        if (error) throw new Error(error.message);
+        if (data === true) return;
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+      }
+      throw new Error('Подтверждение безопасного входа не завершено. Попробуйте войти снова.');
+    }
     async function load() {
+      // verifyOtp публикует auth-сессию немного раньше, чем email-login успевает
+      // записать её как подтверждённую. Ждём серверную отметку перед синхронизацией.
+      await waitForVerifiedSession();
+      if (!active) return;
       const { data, error } = await table()
         .select('revision,payload')
         .eq('user_id', id)
@@ -129,8 +141,25 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
         persistQueue();
       }
       if (queue.length && queue[0]!.base !== revision) {
-        setState('conflict');
-        return;
+        const localPayload = queue.at(-1)?.payload;
+        const serverPayload = data?.payload;
+        const localTime = localPayload ? Date.parse(localPayload.exportedAt) : 0;
+        const serverTime =
+          serverPayload && typeof serverPayload === 'object' && 'exportedAt' in serverPayload
+            ? Date.parse(String(serverPayload.exportedAt))
+            : 0;
+        if (localPayload && localTime > serverTime) {
+          queue = [
+            {
+              base: revision,
+              revision: crypto.randomUUID(),
+              payload: localPayload,
+            },
+          ];
+        } else {
+          queue = [];
+        }
+        persistQueue();
       }
       const payload: unknown = queue.at(-1)?.payload ?? data?.payload;
       if (payload) {
@@ -141,20 +170,10 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
         void flush();
         return;
       }
-      choose.current = (local) => {
-        if (!active || writing) return;
-        if (!local)
-          restore({
-            ...guest,
-            plan: createInitialPlan(),
-            progress: createInitialProgress(),
-            settings: DEFAULT_SETTINGS,
-            microBreaks: createInitialMicroBreaks(),
-          });
-        ready();
-        enqueue();
-      };
-      setState('choose');
+      // Для нового аккаунта текущее состояние браузера становится первой
+      // облачной копией без дополнительного экрана выбора.
+      ready();
+      enqueue();
     }
     void load().catch(fail);
     return () => {
@@ -174,34 +193,10 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
   return (
     <main className="mx-auto flex max-w-md flex-col gap-4 p-6">
       {state === 'loading' && <p role="status">Загрузка плана из аккаунта…</p>}
-      {state === 'choose' && (
-        <>
-          <h1>Первый план в аккаунте</h1>
-          <p>Выбери, какой план открывать на всех устройствах.</p>
-          <Button onClick={() => choose.current(true)}>Перенести план этого браузера</Button>
-          <Button onClick={() => choose.current(false)}>Начать со стартового плана</Button>
-        </>
-      )}
       {state === 'error' && (
         <>
           <p role="alert">Ошибка синхронизации: {message}</p>
           <Button onClick={retryLoad}>Повторить</Button>
-        </>
-      )}
-      {state === 'conflict' && (
-        <>
-          <p role="alert">
-            План изменён на другом устройстве. Загрузка облачной версии заменит несохранённые
-            изменения этой вкладки.
-          </p>
-          <Button
-            onClick={() => {
-              sessionStorage.removeItem(key);
-              retryLoad();
-            }}
-          >
-            Принять облачную версию
-          </Button>
         </>
       )}
       {state !== 'loading' && (

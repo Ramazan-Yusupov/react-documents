@@ -26,7 +26,10 @@ const db = vi.hoisted(() => {
       return query;
     },
   };
-  return { from: () => query };
+  return {
+    from: () => query,
+    rpc: async () => ({ data: true, error: null }),
+  };
 });
 vi.mock('@/shared/config/supabase', () => ({ supabase: db }));
 vi.mock('./useAccount', () => ({ useAccount: () => ({ id: 'account-a' }) }));
@@ -51,6 +54,7 @@ it('показывает загрузку при повторе и игнори�
   const view = render(<AccountWorkspace>План</AccountWorkspace>);
   fireEvent.click(await screen.findByRole('button', { name: 'Повторить' }));
   expect(screen.getByRole('status').textContent).toContain('Загрузка плана');
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
   view.unmount();
   await act(async () => finish());
   expect(useProgressStore.getState().completed).toEqual(payload.progress.completed);
@@ -63,7 +67,6 @@ it('сохраняет отметку в аккаунте и восстанав�
     </AccountWorkspace>
   );
   const first = render(view());
-  fireEvent.click(await screen.findByText('Перенести план этого браузера'));
   fireEvent.click(await screen.findByText('Отметить'));
   await waitFor(() => expect(sessionStorage.getItem('planer-pending-v1:account-a')).toBeNull());
   first.unmount();
