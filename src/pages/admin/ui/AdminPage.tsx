@@ -12,7 +12,7 @@ import {
 import { PAGES } from '@/shared/config';
 import { Badge, Button, Input, Select, toast } from '@/shared/ui';
 import { useEffect, useMemo, useState } from 'react';
-import { FaBan, FaBookOpen, FaRotate, FaTrash, FaUserShield } from 'react-icons/fa6';
+import { FaBan, FaBookOpen, FaDownload, FaRotate, FaTrash, FaUserShield } from 'react-icons/fa6';
 import { Navigate } from 'react-router-dom';
 
 type View = 'users' | 'audit';
@@ -235,6 +235,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
         </>
       ) : (
         <AuditList
+          key={selectedUser?.id ?? 'global'}
           logs={logs}
           isLoading={isLoading}
           selectedUser={selectedUser}
@@ -410,6 +411,71 @@ function AuditList({
   selectedUser: AdminUser | null;
   onBack?: () => void;
 }) {
+  const [query, setQuery] = useState('');
+  const [eventFilter, setEventFilter] = useState('all');
+  const [severityFilter, setSeverityFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+
+  const eventOptions = useMemo(
+    () =>
+      [...new Set(logs.map((log) => log.event_type))]
+        .sort((left, right) => eventLabel(left).localeCompare(eventLabel(right), 'ru'))
+        .map((value) => ({ value, label: eventLabel(value) })),
+    [logs],
+  );
+
+  const filteredLogs = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    const from = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
+    const to = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
+    return logs.filter((log) => {
+      const createdAt = new Date(log.created_at).getTime();
+      const searchable =
+        `${eventLabel(log.event_type)} ${log.event_type} ${JSON.stringify(log.details)}`.toLowerCase();
+      return (
+        (!normalizedQuery || searchable.includes(normalizedQuery)) &&
+        (eventFilter === 'all' || log.event_type === eventFilter) &&
+        (severityFilter === 'all' || log.severity === severityFilter) &&
+        (from === null || createdAt >= from) &&
+        (to === null || createdAt <= to)
+      );
+    });
+  }, [logs, query, eventFilter, severityFilter, dateFrom, dateTo]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const visibleLogs = filteredLogs.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const updateFilter = (setter: (value: string) => void, value: string) => {
+    setter(value);
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setQuery('');
+    setEventFilter('all');
+    setSeverityFilter('all');
+    setDateFrom('');
+    setDateTo('');
+    setPage(1);
+  };
+  const exportLogs = (format: 'json' | 'csv') => {
+    const date = new Date().toISOString().slice(0, 10);
+    const scope = selectedUser ? `user-${selectedUser.id}` : 'all';
+    const content =
+      format === 'json' ? JSON.stringify(filteredLogs, null, 2) : auditLogsToCsv(filteredLogs);
+    const blob = new Blob([content], {
+      type: format === 'json' ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `audit-${scope}-${date}.${format}`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-950/60">
       <div className="flex items-center justify-between border-b border-white/10 p-4">
@@ -425,16 +491,116 @@ function AuditList({
           </Button>
         )}
       </div>
+      <div className="grid gap-4 border-b border-white/10 p-4">
+        <div className="grid gap-3 lg:grid-cols-[1fr_220px_180px]">
+          <Input
+            aria-label="Поиск по журналу"
+            placeholder="Поиск по событию, файлу, email или причине…"
+            value={query}
+            onChange={(event) => updateFilter(setQuery, event.target.value)}
+          />
+          <Select
+            aria-label="Тип события"
+            value={eventFilter}
+            onChange={(event) => updateFilter(setEventFilter, event.target.value)}
+            options={[{ value: 'all', label: 'Все события' }, ...eventOptions]}
+          />
+          <Select
+            aria-label="Важность события"
+            value={severityFilter}
+            onChange={(event) => updateFilter(setSeverityFilter, event.target.value)}
+            options={[
+              { value: 'all', label: 'Любая важность' },
+              { value: 'info', label: 'INFO' },
+              { value: 'warning', label: 'WARNING' },
+              { value: 'error', label: 'ERROR' },
+              { value: 'critical', label: 'CRITICAL' },
+            ]}
+          />
+        </div>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:max-w-2xl">
+            <Input
+              label="С даты"
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(event) => updateFilter(setDateFrom, event.target.value)}
+            />
+            <Input
+              label="По дату"
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(event) => updateFilter(setDateTo, event.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2 lg:justify-end">
+            <Button variant="ghost" onClick={clearFilters}>
+              Сбросить фильтры
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<FaDownload />}
+              disabled={filteredLogs.length === 0}
+              onClick={() => exportLogs('csv')}
+            >
+              Экспорт CSV
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<FaDownload />}
+              disabled={filteredLogs.length === 0}
+              onClick={() => exportLogs('json')}
+            >
+              Экспорт JSON
+            </Button>
+          </div>
+        </div>
+      </div>
       {isLoading ? (
         <p className="p-8 text-center text-gray-400">Загрузка…</p>
       ) : logs.length === 0 ? (
         <p className="p-8 text-center text-gray-500">Событий пока нет</p>
+      ) : filteredLogs.length === 0 ? (
+        <p className="p-8 text-center text-gray-500">По заданным условиям событий нет</p>
       ) : (
-        <div className="grid gap-3 p-3 sm:p-4">
-          {logs.map((log) => (
-            <AuditRow key={log.id} log={log} />
-          ))}
-        </div>
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 text-xs text-gray-500">
+            <p>Найдено событий: {filteredLogs.length}</p>
+            <p>
+              Страница {currentPage} из {pageCount}
+            </p>
+          </div>
+          <div className="grid gap-3 p-3 sm:p-4">
+            {visibleLogs.map((log) => (
+              <AuditRow key={log.id} log={log} />
+            ))}
+          </div>
+          {pageCount > 1 && (
+            <div className="flex items-center justify-center gap-3 border-t border-white/10 p-4">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={currentPage === 1}
+                onClick={() => setPage((value) => Math.max(1, value - 1))}
+              >
+                Назад
+              </Button>
+              <span className="text-sm text-gray-400">
+                {currentPage} / {pageCount}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={currentPage === pageCount}
+                onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+              >
+                Далее
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </section>
   );
@@ -509,6 +675,21 @@ function detailLabel(key: string) {
     status: 'Статус',
   };
   return labels[key] ?? key.replaceAll('_', ' ');
+}
+
+function auditLogsToCsv(logs: AuditLog[]) {
+  const header = ['Дата', 'Событие', 'Важность', 'Инициатор', 'Пользователь', 'Детали'];
+  const rows = logs.map((log) => [
+    formatDate(log.created_at),
+    eventLabel(log.event_type),
+    log.severity.toUpperCase(),
+    log.actor_id ?? 'система',
+    log.target_user_id ?? '',
+    JSON.stringify(log.details),
+  ]);
+  return `\uFEFF${[header, ...rows]
+    .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(';'))
+    .join('\r\n')}`;
 }
 
 function detailValue(value: unknown) {
