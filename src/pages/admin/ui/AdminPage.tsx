@@ -349,7 +349,8 @@ function UserRow({
           <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
             Открыть журнал
           </Button>
-          {!protectedUser &&
+          {actorRole === 'superadmin' &&
+            !protectedUser &&
             (user.status === 'banned' ? (
               <Button
                 size="sm"

@@ -134,6 +134,13 @@ Deno.serve(async (request) => {
       return json({ logs, selfRevealed });
     }
 
+    if (actorAccess.role !== 'superadmin') {
+      return json(
+        { error: 'ADMIN имеет доступ только к просмотру пользователей и журналов.' },
+        403,
+      );
+    }
+
     const targetUserId = String(body.targetUserId || '');
     if (!targetUserId) return json({ error: 'Пользователь не указан.' }, 400);
     if (targetUserId === actor.id)
