@@ -24,6 +24,7 @@ function authErrorMessage(error: unknown) {
     return 'Не удалось отправить письмо подтверждения. Попробуй позже.';
   if (message.includes('email rate limit exceeded'))
     return 'Достигнут лимит отправки писем. Попробуй позже.';
+  if (error instanceof Error && /[А-Яа-яЁё]/.test(error.message)) return error.message;
   return 'Не удалось выполнить запрос. Попробуй ещё раз.';
 }
 
@@ -38,6 +39,7 @@ export function EmailAuthForm({
   const [verify, setVerify] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [resent, setResent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -60,13 +62,30 @@ export function EmailAuthForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (verify) return;
     void run(async () => {
-      if (!auth) {
+      if (!auth || !supabase) {
         setError('Вход пока не настроен.');
         return;
       }
       const address = email.trim();
+      if (verify && !register) {
+        const { error: verifyError } = await auth.verifyOtp({
+          email: address,
+          token: code.trim(),
+          type: 'email',
+        });
+        if (verifyError) throw verifyError;
+        const { data, error: completeError } = await supabase.functions.invoke('email-login', {
+          body: { action: 'complete' },
+        });
+        if (completeError || data?.error) {
+          await auth.signOut({ scope: 'local' });
+          throw new Error(data?.error || completeError?.message || 'Вход не подтверждён.');
+        }
+        onClose();
+        return;
+      }
+      if (verify) return;
       if (register) {
         const { data, error } = await auth.signUp({ email: address, password, options });
         if (error) throw error;
@@ -75,13 +94,14 @@ export function EmailAuthForm({
           setPassword('');
         }
       } else {
-        const { error } = await auth.signInWithOtp({
-          email: address,
-          options: { ...options, shouldCreateUser: false },
+        const { data, error } = await supabase.functions.invoke('email-login', {
+          body: { action: 'start', email: address, password },
         });
-        if (error) throw error;
+        if (error || data?.error) {
+          throw new Error(data?.error || error?.message || 'Не удалось отправить код.');
+        }
         setVerify(true);
-        setPassword('');
+        setCode('');
       }
     });
   }
@@ -98,8 +118,20 @@ export function EmailAuthForm({
             <p className="wrap-anywhere text-center text-sm text-gray-400">
               {register
                 ? `Открой письмо на ${email.trim()} и перейди по ссылке для подтверждения аккаунта.`
-                : `Мы отправили ссылку для входа на ${email.trim()}. Сессия откроется только после перехода из письма.`}
+                : `Мы отправили шестизначный код на ${email.trim()}. Он действует 10 минут.`}
             </p>
+            {!register && (
+              <Input
+                required
+                label="Код из письма"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                minLength={6}
+                maxLength={8}
+                value={code}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+              />
+            )}
             {resent && (
               <p role="status" className="text-center">
                 Письмо отправлено повторно.
@@ -111,19 +143,23 @@ export function EmailAuthForm({
               disabled={busy}
               onClick={() =>
                 void run(async () => {
-                  if (!auth) return;
+                  if (!auth || !supabase) return;
                   setResent(false);
-                  const { error } = register
-                    ? await auth.resend({
-                        type: 'signup',
-                        email: email.trim(),
-                        options,
-                      })
-                    : await auth.signInWithOtp({
-                        email: email.trim(),
-                        options: { ...options, shouldCreateUser: false },
-                      });
-                  if (error) throw error;
+                  if (register) {
+                    const { error } = await auth.resend({
+                      type: 'signup',
+                      email: email.trim(),
+                      options,
+                    });
+                    if (error) throw error;
+                  } else {
+                    const { data, error } = await supabase.functions.invoke('email-login', {
+                      body: { action: 'start', email: email.trim(), password },
+                    });
+                    if (error || data?.error) {
+                      throw new Error(data?.error || error?.message || 'Не удалось отправить код.');
+                    }
+                  }
                   setResent(true);
                 })
               }
@@ -141,22 +177,14 @@ export function EmailAuthForm({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-            {register && (
-              <Input
-                required
-                label="Пароль"
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            )}
-            {!register && (
-              <p className="text-center text-xs leading-relaxed text-gray-500">
-                Пароль не передаётся. Для каждого входа потребуется новая одноразовая ссылка из
-                письма.
-              </p>
-            )}
+            <Input
+              required
+              label="Пароль"
+              type="password"
+              autoComplete={register ? 'new-password' : 'current-password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
           </>
         )}
         {error && (
@@ -164,9 +192,13 @@ export function EmailAuthForm({
             {error}
           </p>
         )}
-        {!verify && (
+        {(!verify || !register) && (
           <Button type="submit" variant="primary" disabled={busy}>
-            {register ? 'Зарегистрироваться' : 'Отправить ссылку для входа'}
+            {verify
+              ? 'Подтвердить и войти'
+              : register
+                ? 'Зарегистрироваться'
+                : 'Получить код для входа'}
           </Button>
         )}
         <Button
@@ -178,6 +210,7 @@ export function EmailAuthForm({
             setVerify(false);
             setResent(false);
             setPassword('');
+            setCode('');
             setError('');
           }}
         >
