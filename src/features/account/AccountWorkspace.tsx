@@ -215,7 +215,12 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
 
 export function AccountWorkspace({ children }: { children: ReactNode }) {
   const user = useAccount();
+  const passwordRecovery =
+    new URLSearchParams(window.location.search).get('password-recovery') === '1';
   if (supabase && user === undefined) return <p role="status">Загрузка аккаунта…</p>;
+  // Ссылка восстановления создаёт временную auth-сессию, но не подтверждённую
+  // рабочую сессию. Не запускаем синхронизацию до смены пароля и нового входа.
+  if (user && passwordRecovery) return <>{children}</>;
   return user ? (
     <SignedInWorkspace key={user.id} id={user.id}>
       {children}

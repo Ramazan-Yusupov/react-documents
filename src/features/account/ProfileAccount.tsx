@@ -68,14 +68,15 @@ function PasswordManager() {
   const [busy, setBusy] = useState(false);
 
   const close = () => {
+    if (recoveryRequested) {
+      void supabase?.auth.signOut({ scope: 'local' }).finally(() => {
+        window.location.replace('/profile');
+      });
+      return;
+    }
     setOpen(false);
     setPassword('');
     setConfirmation('');
-    if (recoveryRequested) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('password-recovery');
-      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-    }
   };
 
   const submit = async (event: FormEvent) => {
@@ -97,10 +98,9 @@ function PasswordManager() {
       return;
     }
     toast.success('Пароль изменён. Выполните вход с новым паролем.');
-    close();
     const signOut = await supabase.auth.signOut({ scope: 'global' });
     if (signOut.error) toast.error('Пароль изменён, но не удалось завершить другие сессии.');
-    setBusy(false);
+    window.location.replace('/profile');
   };
 
   return (
