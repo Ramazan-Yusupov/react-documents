@@ -141,24 +141,11 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
         persistQueue();
       }
       if (queue.length && queue[0]!.base !== revision) {
-        const localPayload = queue.at(-1)?.payload;
-        const serverPayload = data?.payload;
-        const localTime = localPayload ? Date.parse(localPayload.exportedAt) : 0;
-        const serverTime =
-          serverPayload && typeof serverPayload === 'object' && 'exportedAt' in serverPayload
-            ? Date.parse(String(serverPayload.exportedAt))
-            : 0;
-        if (localPayload && localTime > serverTime) {
-          queue = [
-            {
-              base: revision,
-              revision: crypto.randomUUID(),
-              payload: localPayload,
-            },
-          ];
-        } else {
-          queue = [];
-        }
+        // Очередь принадлежит другой ревизии (например, осталась после
+        // неуспешной сессии). Она не имеет права перезаписывать существующую
+        // облачную копию только потому, что часы браузера показывают более
+        // позднее время. Серверная ревизия остаётся источником истины.
+        queue = [];
         persistQueue();
       }
       const payload: unknown = queue.at(-1)?.payload ?? data?.payload;

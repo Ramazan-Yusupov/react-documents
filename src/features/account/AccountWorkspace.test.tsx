@@ -33,7 +33,10 @@ const db = vi.hoisted(() => {
 });
 vi.mock('@/shared/config/supabase', () => ({ supabase: db }));
 vi.mock('./useAccount', () => ({ useAccount: () => ({ id: 'account-a' }) }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+});
 
 it('показывает загрузку при повторе и игнорирует ответ после выхода', async () => {
   const payload = snapshot();
@@ -74,4 +77,23 @@ it('сохраняет отметку в аккаунте и восстанав�
   render(view());
   await screen.findByText('Отметить');
   expect(useProgressStore.getState().completed['task-a']).toBeTruthy();
+});
+
+it('не перезаписывает облачную копию очередью от другой ревизии', async () => {
+  const cloud = snapshot();
+  cloud.progress.completed = { 'cloud-task': '2026-12-05T20:00:00.000Z' };
+  const stale = snapshot();
+  stale.progress.completed = { 'stale-local-task': '2026-12-05T21:00:00.000Z' };
+  db.from().insert({ revision: 'cloud-revision', payload: cloud });
+  sessionStorage.setItem(
+    'planer-pending-v1:account-a',
+    JSON.stringify([{ base: 'old-revision', revision: 'local-revision', payload: stale }]),
+  );
+
+  render(<AccountWorkspace>План</AccountWorkspace>);
+  await screen.findByText('План');
+
+  expect(useProgressStore.getState().completed['cloud-task']).toBeTruthy();
+  expect(useProgressStore.getState().completed['stale-local-task']).toBeUndefined();
+  expect(sessionStorage.getItem('planer-pending-v1:account-a')).toBeNull();
 });
