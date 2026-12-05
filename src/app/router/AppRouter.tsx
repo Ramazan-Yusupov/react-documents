@@ -15,6 +15,9 @@ const SettingsPage = lazy(() =>
 
 const ProfilePage = lazy(() => import('@/pages/profile'));
 const MaterialPage = lazy(() => import('@/pages/material'));
+const ConversionPage = lazy(() =>
+  import('@/pages/conversion').then((m) => ({ default: m.ConversionPage })),
+);
 
 export function AppRouter() {
   return (
@@ -24,6 +27,7 @@ export function AppRouter() {
         <Route path={PAGES.PROGRESS} element={<ProgressPage />} />
         <Route path={PAGES.SETTINGS} element={<SettingsPage />} />
         <Route path={PAGES.PROFILE} element={<ProfilePage />} />
+        <Route path={PAGES.CONVERSION} element={<ConversionPage />} />
         <Route path="/day/:day/material/:materialId" element={<MaterialPage />} />
 
         <Route path="*" element={<Navigate to={PAGES.TODAY} replace />} />
