@@ -8,6 +8,7 @@ declare
   owner_id uuid;
   event_name text;
   safe_details jsonb;
+  entity_key text;
 begin
   if tg_op = 'DELETE' then
     owner_id := old.user_id;
@@ -18,6 +19,7 @@ begin
   if tg_table_name = 'account_plans' then
     event_name := case when tg_op = 'INSERT' then 'plan.created' else 'plan.updated' end;
     safe_details := jsonb_build_object('revision', new.revision);
+    entity_key := owner_id::text;
   elsif tg_table_name = 'material_files' then
     event_name := case when tg_op = 'INSERT' then 'file.uploaded' else 'file.deleted' end;
     if tg_op = 'DELETE' then
@@ -25,11 +27,13 @@ begin
         'file_name', old.original_name, 'mime_type', old.mime_type,
         'size_bytes', old.size_bytes, 'material_id', old.material_id, 'day_number', old.day_number
       );
+      entity_key := old.id::text;
     else
       safe_details := jsonb_build_object(
         'file_name', new.original_name, 'mime_type', new.mime_type,
         'size_bytes', new.size_bytes, 'material_id', new.material_id, 'day_number', new.day_number
       );
+      entity_key := new.id::text;
     end if;
   elsif tg_table_name = 'conversion_jobs' then
     event_name := case
@@ -42,6 +46,7 @@ begin
       'input_name', new.input_name, 'input_format', new.input_format,
       'output_format', new.output_format, 'status', new.status, 'error', new.error_message
     );
+    entity_key := new.id::text;
   else
     return coalesce(new, old);
   end if;
@@ -54,12 +59,7 @@ begin
     event_name,
     case when event_name = 'conversion.failed' then 'error' else 'info' end,
     tg_table_name,
-    case
-      when tg_table_name = 'material_files' and tg_op = 'DELETE' then old.id::text
-      when tg_table_name = 'material_files' then new.id::text
-      when tg_table_name = 'conversion_jobs' then new.id::text
-      else owner_id::text
-    end,
+    entity_key,
     safe_details
   );
   if tg_op = 'DELETE' then return old; end if;

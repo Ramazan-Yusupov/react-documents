@@ -13,6 +13,8 @@ dist-ssr
 *.local
 .env
 
+supabase/migrations
+
 public/test-files
 
 # Editor directories and files

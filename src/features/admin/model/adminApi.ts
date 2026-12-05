@@ -31,22 +31,28 @@ async function invoke<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-export function getAdminUsers(page = 1) {
+export function getAdminUsers(page = 1, revealCode?: string) {
   return invoke<{
     users: AdminUser[];
     page: number;
     total: number;
     actorRole: UserRole;
     actorId: string;
+    selfRevealed: boolean;
   }>({
     action: 'list',
     page,
     perPage: 50,
+    revealCode,
   });
 }
 
-export function getAuditLogs(targetUserId?: string) {
-  return invoke<{ logs: AuditLog[] }>({ action: 'logs', targetUserId });
+export function getAuditLogs(targetUserId?: string, revealCode?: string) {
+  return invoke<{ logs: AuditLog[]; selfRevealed: boolean }>({
+    action: 'logs',
+    targetUserId,
+    revealCode,
+  });
 }
 
 export function setAdminUserRole(targetUserId: string, role: 'user' | 'admin') {
