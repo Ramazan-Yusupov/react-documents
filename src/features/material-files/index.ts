@@ -10,7 +10,7 @@ export {
   isSpreadsheetFile,
 } from './model/previewConverters';
 export type { ConvertedFilePreview } from './model/previewConverters';
-export { readMaterialFile, saveMaterialFile } from './model/storage';
+export { readMaterialFile, saveMaterialBlob, saveMaterialFile } from './model/storage';
 export {
   deleteMaterialFiles,
   syncMaterialFiles,
