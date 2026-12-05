@@ -4,6 +4,8 @@ import { AccountSavingContext } from './AccountSavingContext';
 import { EmailAuthForm } from './EmailAuthForm';
 import { supabase } from '@/shared/config/supabase';
 import { Button, Card, toast } from '@/shared/ui';
+import { Badge } from '@/shared/ui';
+import { useUserRole } from './useUserRole';
 
 function GuestActions() {
   const [mode, setMode] = useState<'login' | 'register' | null>(null);
@@ -22,6 +24,7 @@ function GuestActions() {
 
 function AccountControls({ children }: { children: ReactNode }) {
   const user = useAccount();
+  const access = useUserRole();
   const saving = useContext(AccountSavingContext);
   if (user === undefined) return <p role="status">Загрузка аккаунта…</p>;
   if (!user) return <GuestActions />;
@@ -31,6 +34,15 @@ function AccountControls({ children }: { children: ReactNode }) {
       <Card title="Аккаунт">
         <p className="text-sm text-gray-400">План и прогресс сохраняются в аккаунте Supabase.</p>
         <p className="wrap-anywhere">{user.email}</p>
+        {!access.isLoading && (
+          <Badge
+            text={access.role.toUpperCase()}
+            color={
+              access.role === 'superadmin' ? 'yellow' : access.role === 'admin' ? 'blue' : 'gray'
+            }
+            size="sm"
+          />
+        )}
         <Button
           disabled={saving}
           variant="ghost"

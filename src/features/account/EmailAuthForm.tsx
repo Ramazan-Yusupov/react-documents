@@ -96,7 +96,11 @@ export function EmailAuthForm({
             <p className="wrap-anywhere text-center text-sm text-gray-400">
               Открой письмо на {email.trim()} и перейди по ссылке для подтверждения аккаунта.
             </p>
-            {resent && <p role="status" className="text-center">Письмо отправлено повторно.</p>}
+            {resent && (
+              <p role="status" className="text-center">
+                Письмо отправлено повторно.
+              </p>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -105,7 +109,11 @@ export function EmailAuthForm({
                 void run(async () => {
                   if (!auth) return;
                   setResent(false);
-                  const { error } = await auth.resend({ type: 'signup', email: email.trim(), options });
+                  const { error } = await auth.resend({
+                    type: 'signup',
+                    email: email.trim(),
+                    options,
+                  });
                   if (error) throw error;
                   setResent(true);
                 })
@@ -139,9 +147,11 @@ export function EmailAuthForm({
             {error}
           </p>
         )}
-        {!verify && <Button type="submit" variant="primary" disabled={busy}>
-          {register ? 'Зарегистрироваться' : 'Войти'}
-        </Button>}
+        {!verify && (
+          <Button type="submit" variant="primary" disabled={busy}>
+            {register ? 'Зарегистрироваться' : 'Войти'}
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"
