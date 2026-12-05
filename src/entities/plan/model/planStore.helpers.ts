@@ -16,7 +16,7 @@ import type {
 
 import type { TaskInput } from './planStore.types';
 
-export const MAX_TASKS_PER_GROUP = 10;
+export const MAX_TASKS_PER_GROUP = 50;
 export const PLAN_DAYS_COUNT = 30;
 
 const STARTER_GROUP_ID = 'starter-morning';

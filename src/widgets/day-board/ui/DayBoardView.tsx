@@ -1,4 +1,6 @@
 import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -8,11 +10,10 @@ import type { EditScope, PlanDay, PlanWidgetType } from '@/entities/plan';
 import { Card } from '@/shared/ui';
 
 import { AddContentMenu } from './AddContentMenu';
-import { DayHeader } from './DayHeader';
-import { DayProgress } from './DayProgress';
 import { DragPreview } from './DragPreview';
 import { DragPreviewContent } from './DragPreviewContent';
 import { GroupContentItem } from './GroupContentItem';
+import { MaterialSearch } from './MaterialSearch';
 import { PlanWidgetItem } from './PlanWidgetItem';
 import { SortableContentItem } from './SortableContentItem';
 import { StandaloneTaskItem } from './StandaloneTaskItem';
@@ -24,21 +25,33 @@ import { useDayBoardDnd } from '../model/useDayBoardDnd';
 interface DayBoardViewProps {
   day: number;
   planDay: PlanDay;
-  startDate: string;
-  totalDays: number;
-  onDayChange: (day: number) => void;
   onAddWidget: (type: PlanWidgetType, scope: EditScope) => string | null;
 }
 
 export function DayBoardView({
   day,
   planDay,
-  startDate,
-  totalDays,
-  onDayChange,
   onAddWidget,
 }: DayBoardViewProps) {
+  const [searchActive, setSearchActive] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchParams] = useSearchParams();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const highlightTarget = searchParams.get('highlight') ?? '';
   const contentOrder = getDayContentOrder(planDay);
+
+  useEffect(() => {
+    if (!highlightTarget || searchActive) return;
+
+    const frame = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        contentRef.current?.querySelector<HTMLElement>('[data-search-highlight="true"]')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [day, highlightTarget, searchActive]);
 
   const {
     activeDragItem,
@@ -59,20 +72,27 @@ export function DayBoardView({
       className="h-auto min-h-0 overflow-visible xl:h-full xl:overflow-hidden"
       classNameChild="min-h-0 flex-none overflow-visible xl:flex-1 xl:overflow-hidden"
     >
-      <DayHeader day={planDay} startDate={startDate} totalDays={totalDays} onChange={onDayChange} />
+      <MaterialSearch
+        active={searchActive}
+        query={searchQuery}
+        onActivate={() => setSearchActive(true)}
+        onQueryChange={setSearchQuery}
+        onClose={() => {
+          setSearchActive(false);
+          setSearchQuery('');
+        }}
+      />
 
-      <DayProgress day={planDay} />
+      {!searchActive && <AddContentMenu day={day} planDay={planDay} onAddWidget={onAddWidget} />}
 
-      <AddContentMenu day={day} planDay={planDay} onAddWidget={onAddWidget} />
-
-      <DndContext
+      {!searchActive && <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDragCancel={resetDragState}
       >
-        <div className="min-h-0 flex-none overflow-visible space-y-4 pr-1 scrollbar-none xl:flex-1 xl:overflow-y-auto xl:overscroll-contain">
+        <div ref={contentRef} className="min-h-0 flex-none overflow-visible space-y-4 pr-1 scrollbar-none xl:flex-1 xl:overflow-y-auto xl:overscroll-contain">
           <SortableContext
             items={contentOrder.map(getContentSortableId)}
             strategy={verticalListSortingStrategy}
@@ -86,8 +106,9 @@ export function DayBoardView({
                 const tasks = getGroupTasks(planDay.tasks, group.id);
 
                 return (
-                  <SortableContentItem key={`group-${group.id}`} item={item}>
-                    <GroupContentItem day={day} group={group} tasks={tasks} />
+                  <SortableContentItem key={`group-${group.id}`} item={item}
+                    highlighted={highlightTarget === `group:${group.id}`}>
+                    <GroupContentItem day={day} group={group} tasks={tasks} highlightTarget={highlightTarget} />
                   </SortableContentItem>
                 );
               }
@@ -100,7 +121,8 @@ export function DayBoardView({
                 if (!task) return null;
 
                 return (
-                  <SortableContentItem key={`task-${task.id}`} item={item}>
+                  <SortableContentItem key={`task-${task.id}`} item={item}
+                    highlighted={highlightTarget === `task:${task.id}`}>
                     <StandaloneTaskItem task={task} day={day} />
                   </SortableContentItem>
                 );
@@ -111,7 +133,8 @@ export function DayBoardView({
               if (!widget) return null;
 
               return (
-                <SortableContentItem key={`widget-${widget.id}`} item={item}>
+                <SortableContentItem key={`widget-${widget.id}`} item={item}
+                  highlighted={highlightTarget === `widget:${widget.id}`}>
                   <PlanWidgetItem day={day} widget={widget} />
                 </SortableContentItem>
               );
@@ -129,7 +152,7 @@ export function DayBoardView({
           </DragOverlay>,
           document.body,
         )}
-      </DndContext>
+      </DndContext>}
     </Card>
   );
 }

@@ -34,7 +34,7 @@ export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenC
   const [error, setError] = useState('');
   const taskGroupId = groupId ?? null;
   const materialCount = currentDay?.tasks.filter((item) => item.groupId === taskGroupId).length ?? 0;
-  const isLimitReached = groupId !== undefined && materialCount >= 10;
+  const isLimitReached = groupId !== undefined && materialCount >= 50;
   const isAddOpen = open ?? mode === 'add';
 
   function close() {
@@ -94,7 +94,7 @@ export function TaskEditor({ onFinishCreation, day, groupId, task, open, onOpenC
   if (!task) return <>
     {!hideTrigger && <Button size="sm" variant={groupId ? 'ghost' : 'outline'} icon={<FaPlus />}
       disabled={isLimitReached} onClick={() => setMode('add')}>
-      {groupId ? (isLimitReached ? 'Лимит материалов достигнут' : `Добавить материал (${materialCount}/10)`) : 'Добавить отдельный материал'}
+      {groupId ? (isLimitReached ? 'Лимит материалов достигнут' : `Добавить материал (${materialCount}/50)`) : 'Добавить отдельный материал'}
     </Button>}
     <Modal open={isAddOpen} onClose={close} title="Новый материал" size="md" bodyClassName="overflow-hidden"
       footer={<div className="flex w-full flex-col gap-2">

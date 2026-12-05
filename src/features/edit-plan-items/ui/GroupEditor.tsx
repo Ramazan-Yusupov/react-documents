@@ -74,7 +74,7 @@ export function GroupEditor({
 
   if (onFinishCreation && !group) {
     const items = itemsText.split('\n').map(line => line.trim()).filter(Boolean);
-    const invalid = items.length > 10 || items.some(item => item.length > 100);
+    const invalid = items.length > 50 || items.some(item => item.length > 100);
     return (
       <>
         {titleField}
@@ -84,7 +84,7 @@ export function GroupEditor({
           <textarea rows={4} className="rounded-xl border border-white/15 bg-transparent p-3"
             value={itemsText} onChange={event => setItemsText(event.target.value)} />
         </label>
-        {invalid && <p role="alert">До 10 материалов, до 100 символов в названии каждого.</p>}
+        {invalid && <p role="alert">До 50 материалов, до 100 символов в названии каждого.</p>}
         <CreationPreview day={day} disabled={!title.trim() || invalid} onCancel={onFinishCreation}
           onAdd={() => { if (addGroup(day, title, 'day', checklist, items)) onFinishCreation(); }}>
           <p>{title.trim() || 'Новая карточка'} {checklist && `· 0/${items.length}`}</p>

@@ -11,9 +11,10 @@ import { FaGripVertical } from 'react-icons/fa6';
 interface SortableContentItemProps {
   item: PlanContentOrderItem;
   children: ReactNode;
+  highlighted?: boolean;
 }
 
-export function SortableContentItem({ item, children }: SortableContentItemProps) {
+export function SortableContentItem({ item, children, highlighted = false }: SortableContentItemProps) {
   const {
     attributes,
     listeners,
@@ -34,7 +35,8 @@ export function SortableContentItem({ item, children }: SortableContentItemProps
         transition,
         opacity: isDragging ? 0.2 : 1,
       }}
-      className="relative min-w-0"
+      data-search-highlight={highlighted ? 'true' : undefined}
+      className={`relative min-w-0 rounded-2xl ${highlighted ? 'search-target-highlight-inset' : ''}`}
     >
       <button
         ref={setActivatorNodeRef}

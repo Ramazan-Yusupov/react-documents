@@ -15,6 +15,42 @@ button {
   cursor: pointer;
 }
 
+@keyframes search-target-highlight {
+  0%,
+  77% {
+    background-color: rgb(250 204 21 / 18%);
+  }
+  100% {
+    background-color: rgb(250 204 21 / 0%);
+  }
+}
+
+.search-target-highlight {
+  animation: search-target-highlight 2.6s ease-out;
+}
+
+@keyframes search-target-highlight-inset {
+  0%,
+  77% {
+    background-color: rgb(250 204 21 / 18%);
+  }
+  100% {
+    background-color: rgb(250 204 21 / 0%);
+  }
+}
+
+.search-target-highlight-inset {
+  animation: search-target-highlight-inset 2.6s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-target-highlight,
+  .search-target-highlight-inset {
+    animation-duration: 2s;
+    animation-timing-function: step-end;
+  }
+}
+
 code {
   @apply text-xs px-2 py-1 rounded-md bg-slate-800;
 }

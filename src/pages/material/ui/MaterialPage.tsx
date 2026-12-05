@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FaArrowLeft, FaChevronLeft, FaChevronRight, FaDownload, FaMagnifyingGlass } from 'react-icons/fa6';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 
 import type { MaterialFile } from '@/entities/plan';
 import { usePlanStore } from '@/entities/plan';
@@ -10,6 +10,7 @@ import { Badge, Button, Card, Input, Typography, toast } from '@/shared/ui';
 
 export function MaterialPage() {
   const params = useParams<{ day: string; materialId: string }>();
+  const [searchParams] = useSearchParams();
   const dayNumber = Number(params.day);
   const planDay = usePlanStore((state) => state.dayOverrides[String(dayNumber)] ?? state.template.days.find((item) => item.day === dayNumber));
   const material = planDay?.tasks.find((item) => item.id === params.materialId);
@@ -17,7 +18,14 @@ export function MaterialPage() {
   const completed = useProgressStore((state) => state.completed);
   const toggleTask = useProgressStore((state) => state.toggleTask);
   const checked = material ? isTaskComplete(material, { completed, quantities: {} }) : false;
-  const [selectedId, setSelectedId] = useState(material?.files[0]?.id ?? '');
+  const requestedFileId = searchParams.get('file') ?? '';
+  const highlightRequestedFile = searchParams.get('highlight') === '1';
+  const initialFileId = material?.files.some((file) => file.id === requestedFileId)
+    ? requestedFileId
+    : material?.files[0]?.id ?? '';
+  const [selection, setSelection] = useState({ materialId: params.materialId, fileId: initialFileId });
+  const selectedId = selection.materialId === params.materialId ? selection.fileId : initialFileId;
+  const setSelectedId = (fileId: string) => setSelection({ materialId: params.materialId, fileId });
   const [fileQuery, setFileQuery] = useState('');
   const fileListRef = useRef<HTMLDivElement>(null);
   const selectedFile = material?.files.find((item) => item.id === selectedId) ?? material?.files[0];
@@ -77,7 +85,7 @@ export function MaterialPage() {
       </header>
 
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <section className="min-w-0 rounded-2xl border border-slate-700 bg-slate-950/60 p-3 sm:p-4">
+        <section className={`min-w-0 rounded-2xl border border-slate-700 bg-slate-950/60 p-3 sm:p-4 ${highlightRequestedFile && selectedFile?.id === requestedFileId ? 'search-target-highlight' : ''}`}>
           {material.files.length > 0 && <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -102,7 +110,8 @@ export function MaterialPage() {
 
           <div className="scrollbar-styled mb-4 flex gap-2 overflow-x-auto pb-2 lg:hidden">
             {material.files.map((file, index) => <FileButton key={file.id} file={file} index={index}
-              selected={selectedFile?.id === file.id} onSelect={() => setSelectedId(file.id)} compact />)}
+              selected={selectedFile?.id === file.id} highlighted={highlightRequestedFile && requestedFileId === file.id}
+              onSelect={() => setSelectedId(file.id)} compact />)}
           </div>
 
           {selectedFile ? <FilePreview key={selectedFile.id} file={selectedFile} /> : <div className="flex min-h-72 items-center justify-center rounded-xl border border-dashed border-slate-800 p-6 text-center text-gray-500">
@@ -128,7 +137,8 @@ export function MaterialPage() {
           </div>
           <div ref={fileListRef} className="scrollbar-styled grid min-h-0 gap-1 overflow-y-auto overscroll-contain p-2">
             {filteredFiles.map(({ file, index }) => <FileButton key={file.id} file={file} index={index}
-              selected={selectedFile?.id === file.id} onSelect={() => setSelectedId(file.id)} />)}
+              selected={selectedFile?.id === file.id} highlighted={highlightRequestedFile && requestedFileId === file.id}
+              onSelect={() => setSelectedId(file.id)} />)}
             {!material.files.length && <p className="p-3 text-sm text-gray-500">Файлы не прикреплены.</p>}
             {material.files.length > 0 && !filteredFiles.length && <p className="p-3 text-center text-sm text-gray-500">По вашему запросу файлов не найдено.</p>}
           </div>
@@ -138,9 +148,9 @@ export function MaterialPage() {
   );
 }
 
-function FileButton({ file, index, selected, onSelect, compact = false }: { file: MaterialFile; index: number; selected: boolean; onSelect: () => void; compact?: boolean }) {
+function FileButton({ file, index, selected, highlighted = false, onSelect, compact = false }: { file: MaterialFile; index: number; selected: boolean; highlighted?: boolean; onSelect: () => void; compact?: boolean }) {
   return <button type="button" onClick={onSelect} aria-current={selected ? 'true' : undefined}
-    className={`flex min-w-0 items-center gap-2 rounded-xl border text-left text-sm transition ${compact ? 'w-52 shrink-0 border-dashed px-3 py-2' : 'w-full px-2.5 py-2'} ${selected ? 'border-blue-400 bg-blue-500/15 text-white' : 'border-transparent text-gray-300 hover:border-slate-700 hover:bg-white/5'}`}>
+    className={`flex min-w-0 items-center gap-2 rounded-xl border text-left text-sm transition ${compact ? 'w-52 shrink-0 border-dashed px-3 py-2' : 'w-full px-2.5 py-2'} ${selected ? 'border-blue-400 bg-blue-500/15 text-white' : 'border-transparent text-gray-300 hover:border-slate-700 hover:bg-white/5'} ${highlighted ? 'search-target-highlight' : ''}`}>
     <span className="w-5 shrink-0 text-right text-[10px] tabular-nums text-gray-500">{index + 1}</span>
     <FileTypeIcon file={file} />
     <span className="min-w-0 flex-1 truncate" title={file.name}>{file.name}</span>

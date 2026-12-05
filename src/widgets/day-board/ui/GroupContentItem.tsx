@@ -1,16 +1,36 @@
+import { useState } from 'react';
+import { FaChevronDown, FaChevronUp } from 'react-icons/fa6';
+
 import type { PlanGroup, PlanTask } from '@/entities/plan';
 
 import { GroupEditor, TaskEditor } from '@/features/edit-plan-items';
+import { Button } from '@/shared/ui';
 import { TaskItem } from './TaskItem';
 import { ChecklistCount } from './ChecklistCount';
+
+const COLLAPSED_MATERIALS_COUNT = 4;
 
 interface GroupContentItemProps {
   day: number;
   group: PlanGroup;
   tasks: PlanTask[];
+  highlightTarget?: string;
 }
 
-export function GroupContentItem({ day, group, tasks }: GroupContentItemProps) {
+export function GroupContentItem({ day, group, tasks, highlightTarget }: GroupContentItemProps) {
+  const [materialsExpanded, setMaterialsExpanded] = useState(false);
+  const hasHiddenMaterials = tasks.length > COLLAPSED_MATERIALS_COUNT;
+  const sortedTasks = [...tasks].sort((first, second) => {
+    const firstHasFiles = first.files.length > 0;
+    const secondHasFiles = second.files.length > 0;
+
+    return Number(secondHasFiles) - Number(firstHasFiles);
+  });
+  const containsHighlightedTask = tasks.some((task) => highlightTarget === `task:${task.id}`);
+  const visibleTasks = hasHiddenMaterials && !materialsExpanded && !containsHighlightedTask
+    ? sortedTasks.slice(0, COLLAPSED_MATERIALS_COUNT)
+    : sortedTasks;
+
   return (
     <section className="flex flex-col gap-3 rounded-2xl border-2 border-slate-800 p-3 pl-10">
       <div className="flex min-w-0 items-center justify-between gap-2">
@@ -24,9 +44,22 @@ export function GroupContentItem({ day, group, tasks }: GroupContentItemProps) {
         </div>
       </div>
 
-      {tasks.map((task) => (
-        <TaskItem key={task.id} task={task} day={day} />
+      {visibleTasks.map((task) => (
+        <TaskItem key={task.id} task={task} day={day} highlighted={highlightTarget === `task:${task.id}`} />
       ))}
+
+      {hasHiddenMaterials && (
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={materialsExpanded ? <FaChevronUp /> : <FaChevronDown />}
+          onClick={() => setMaterialsExpanded((expanded) => !expanded)}
+        >
+          {materialsExpanded
+            ? 'Скрыть материалы'
+            : `Показать ещё ${tasks.length - COLLAPSED_MATERIALS_COUNT}`}
+        </Button>
+      )}
 
       <TaskEditor day={day} groupId={group.id} />
     </section>
