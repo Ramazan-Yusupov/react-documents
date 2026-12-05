@@ -38,6 +38,8 @@ export function EmailAuthForm({
   onClose: () => void;
 }) {
   const [register, setRegister] = useState(initialMode === 'register');
+  const [recover, setRecover] = useState(false);
+  const [recoverySent, setRecoverySent] = useState(false);
   const [verify, setVerify] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
@@ -73,6 +75,16 @@ export function EmailAuthForm({
         return;
       }
       const address = email.trim();
+      if (recover) {
+        const redirectTo = new URL(PAGES.PROFILE, window.location.origin);
+        redirectTo.searchParams.set('password-recovery', '1');
+        const { error: recoveryError } = await auth.resetPasswordForEmail(address, {
+          redirectTo: redirectTo.href,
+        });
+        if (recoveryError) throw recoveryError;
+        setRecoverySent(true);
+        return;
+      }
       if (verify && !register) {
         const { error: verifyError } = await auth.verifyOtp({
           email: verifiedEmail,
@@ -133,10 +145,37 @@ export function EmailAuthForm({
     <Modal
       open
       onClose={onClose}
-      title={verify ? 'Проверь электронную почту' : register ? 'Регистрация' : 'Безопасный вход'}
+      title={
+        recover
+          ? 'Восстановление пароля'
+          : verify
+            ? 'Проверь электронную почту'
+            : register
+              ? 'Регистрация'
+              : 'Безопасный вход'
+      }
     >
       <form onSubmit={submit} className="flex min-w-0 flex-col gap-3">
-        {verify ? (
+        {recover ? (
+          <>
+            <p className="text-center text-sm text-gray-400">
+              Укажите почту аккаунта. Мы отправим одноразовую ссылку для создания нового пароля.
+            </p>
+            <Input
+              required
+              label="Электронная почта"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+            {recoverySent && (
+              <p role="status" className="text-center text-sm text-green-400">
+                Если аккаунт существует, письмо для восстановления отправлено.
+              </p>
+            )}
+          </>
+        ) : verify ? (
           <>
             <p className="wrap-anywhere text-center text-sm text-gray-400">
               {register
@@ -241,13 +280,22 @@ export function EmailAuthForm({
             {error}
           </p>
         )}
-        {(!verify || !register) && (
+        {(recover || !verify || !register) && (
           <Button type="submit" variant="primary" disabled={busy}>
-            {verify
-              ? 'Подтвердить и войти'
-              : register
-                ? 'Зарегистрироваться'
-                : 'Получить код для входа'}
+            {recover
+              ? recoverySent
+                ? 'Отправить письмо ещё раз'
+                : 'Восстановить пароль'
+              : verify
+                ? 'Подтвердить и войти'
+                : register
+                  ? 'Зарегистрироваться'
+                  : 'Получить код для входа'}
+          </Button>
+        )}
+        {!register && !verify && !recover && (
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => setRecover(true)}>
+            Забыли пароль?
           </Button>
         )}
         <Button
@@ -255,6 +303,12 @@ export function EmailAuthForm({
           variant="ghost"
           disabled={busy}
           onClick={() => {
+            if (recover) {
+              setRecover(false);
+              setRecoverySent(false);
+              setError('');
+              return;
+            }
             setRegister(verify ? false : !register);
             setVerify(false);
             setResent(false);
@@ -263,7 +317,13 @@ export function EmailAuthForm({
             setError('');
           }}
         >
-          {verify ? 'Перейти ко входу' : register ? 'Уже есть аккаунт' : 'Создать аккаунт'}
+          {recover
+            ? 'Вернуться ко входу'
+            : verify
+              ? 'Перейти ко входу'
+              : register
+                ? 'Уже есть аккаунт'
+                : 'Создать аккаунт'}
         </Button>
       </form>
     </Modal>

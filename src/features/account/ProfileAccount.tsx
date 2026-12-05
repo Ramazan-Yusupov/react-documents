@@ -1,9 +1,9 @@
 import { useAccount } from './useAccount';
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useState, type FormEvent, type ReactNode } from 'react';
 import { AccountSavingContext } from './AccountSavingContext';
 import { EmailAuthForm } from './EmailAuthForm';
 import { supabase } from '@/shared/config/supabase';
-import { Button, Card, toast } from '@/shared/ui';
+import { Button, Card, Input, Modal, toast } from '@/shared/ui';
 import { Badge } from '@/shared/ui';
 import { useUserRole } from './useUserRole';
 
@@ -43,6 +43,7 @@ function AccountControls({ children }: { children: ReactNode }) {
             size="sm"
           />
         )}
+        <PasswordManager />
         <Button
           disabled={saving}
           variant="ghost"
@@ -54,6 +55,98 @@ function AccountControls({ children }: { children: ReactNode }) {
           {saving ? 'Сохранение…' : 'Выйти'}
         </Button>
       </Card>
+    </>
+  );
+}
+
+function PasswordManager() {
+  const recoveryRequested =
+    new URLSearchParams(window.location.search).get('password-recovery') === '1';
+  const [open, setOpen] = useState(recoveryRequested);
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const close = () => {
+    setOpen(false);
+    setPassword('');
+    setConfirmation('');
+    if (recoveryRequested) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('password-recovery');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!supabase || busy) return;
+    if (password.length < 8) {
+      toast.error('Пароль должен содержать не менее 8 символов.');
+      return;
+    }
+    if (password !== confirmation) {
+      toast.error('Пароли не совпадают.');
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) {
+      toast.error(error.message);
+      setBusy(false);
+      return;
+    }
+    toast.success('Пароль изменён. Выполните вход с новым паролем.');
+    close();
+    const signOut = await supabase.auth.signOut({ scope: 'global' });
+    if (signOut.error) toast.error('Пароль изменён, но не удалось завершить другие сессии.');
+    setBusy(false);
+  };
+
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        Изменить пароль
+      </Button>
+      <Modal
+        open={open}
+        onClose={close}
+        title={recoveryRequested ? 'Создание нового пароля' : 'Изменение пароля'}
+        closeOnBackdrop={!busy}
+      >
+        <form className="grid gap-4" onSubmit={(event) => void submit(event)}>
+          <p className="text-sm text-gray-400">
+            После сохранения все активные сессии завершатся. Потребуется войти заново.
+          </p>
+          <Input
+            required
+            autoFocus
+            label="Новый пароль"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <Input
+            required
+            label="Повторите новый пароль"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            value={confirmation}
+            onChange={(event) => setConfirmation(event.target.value)}
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button type="button" variant="ghost" disabled={busy} onClick={close}>
+              Отмена
+            </Button>
+            <Button type="submit" variant="primary" disabled={busy}>
+              {busy ? 'Сохранение…' : 'Сохранить пароль'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </>
   );
 }
