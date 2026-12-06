@@ -1116,6 +1116,8 @@ function eventLabel(event: string) {
     'auth.login_blocked': 'Вход временно ограничен',
     'superadmin.activated': 'Активация SUPERADMIN',
     'superadmin.activation_failed': 'Неудачная активация SUPERADMIN',
+    'calendar.reset': 'Сброс календаря',
+    'calendar.reset_failed': 'Неудачная попытка сброса календаря',
     'plan.created': 'Создание данных пользователя',
     'plan.updated': 'Изменение карточек и материалов',
     'file.uploaded': 'Загрузка файла',

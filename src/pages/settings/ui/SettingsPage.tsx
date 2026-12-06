@@ -9,7 +9,10 @@ import {
   validateBackup,
   type InspectedBackup,
 } from '@/features/backup';
-import { Button, Card, Modal, Typography, toast } from '@/shared/ui';
+import { useAccount } from '@/features/account';
+import { useProgressStore } from '@/entities/progress';
+import { supabase } from '@/shared/config/supabase';
+import { Button, Card, Input, Modal, Typography, toast } from '@/shared/ui';
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -32,11 +35,14 @@ function formatBytes(bytes: number) {
 }
 
 export function SettingsPage() {
+  const account = useAccount();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [inspected, setInspected] = useState<InspectedBackup | null>(null);
   const [legacyBackup, setLegacyBackup] = useState<unknown>(null);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetPassword, setResetPassword] = useState('');
 
   function handleJsonExport() {
     const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
@@ -111,6 +117,33 @@ export function SettingsPage() {
     }
   }
 
+  function closeReset() {
+    if (busy) return;
+    setResetOpen(false);
+    setResetPassword('');
+  }
+
+  async function resetCalendar() {
+    if (!supabase || !resetPassword) return;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('email-login', {
+        body: { action: 'authorize-calendar-reset', password: resetPassword },
+      });
+      if (error || data?.error) {
+        throw new Error(data?.error || error?.message || 'Не удалось подтвердить пароль.');
+      }
+      useProgressStore.getState().reset();
+      setResetOpen(false);
+      setResetPassword('');
+      toast.success('Календарь и статусы выполнения сброшены.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось сбросить календарь.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-4 sm:gap-6">
       <header className="flex flex-col gap-1">
@@ -174,6 +207,18 @@ export function SettingsPage() {
             <Typography>Браузер и аккаунт</Typography>
           </div>
         </Card>
+
+        {account && (
+          <Card title="Сброс календаря" border="1px" borderColor="rgba(239, 68, 68, 0.3)">
+            <Typography align="start" tone="muted" className="text-sm">
+              Очищает даты выполнения, частичный прогресс и активность календаря. Карточки,
+              материалы, заметки и файлы сохраняются.
+            </Typography>
+            <Button variant="danger" fullWidth disabled={busy} onClick={() => setResetOpen(true)}>
+              Сбросить календарь
+            </Button>
+          </Card>
+        )}
       </div>
 
       <Modal
@@ -208,6 +253,43 @@ export function SettingsPage() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={resetOpen}
+        onClose={closeReset}
+        title="Подтверждение сброса календаря"
+        closeOnBackdrop={!busy}
+      >
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void resetCalendar();
+          }}
+        >
+          <p className="text-sm text-gray-400">
+            Введите пароль текущего аккаунта. Это действие удалит только прогресс календаря и не
+            затронет документы.
+          </p>
+          <Input
+            required
+            autoFocus
+            label="Текущий пароль"
+            type="password"
+            autoComplete="current-password"
+            value={resetPassword}
+            onChange={(event) => setResetPassword(event.target.value)}
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button type="button" variant="ghost" disabled={busy} onClick={closeReset}>
+              Отмена
+            </Button>
+            <Button type="submit" variant="danger" disabled={busy || !resetPassword}>
+              {busy ? 'Проверка…' : 'Подтвердить сброс'}
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );
