@@ -73,7 +73,15 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
 
       return { value: day.day, status, hint: `День ${day.day}` };
     });
-  }, [template.days, dayOverrides, completed, quantities, microBreaks, current.day, current.isBeforeStart]);
+  }, [
+    template.days,
+    dayOverrides,
+    completed,
+    quantities,
+    microBreaks,
+    current.day,
+    current.isBeforeStart,
+  ]);
 
   const visibleCells = useMemo(
     () => cells.filter((cell) => cell.value >= periodStart && cell.value <= periodEnd),
@@ -88,6 +96,10 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
   return (
     <Card
       title="Активность"
+      titleSize="sm"
+      titleClassName="px-2 py-0.5"
+      className="gap-2 p-1"
+      classNameChild="gap-2 p-1"
       headerRight={
         <div className="flex items-center gap-2">
           <button
@@ -117,6 +129,7 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
       }
     >
       <Calendar
+        compact
         cells={visibleCells}
         selected={selected}
         today={current.isBeforeStart ? undefined : current.day}
@@ -125,24 +138,24 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
         weekdays={WEEKDAYS_SHORT}
       />
 
-      <div className="flex flex-wrap gap-x-3 gap-y-2 text-xs text-gray-400">
+      <div className="flex flex-wrap gap-x-2.5 gap-y-1 text-[10px] text-gray-400">
         <span className="flex items-center gap-1">
-          <span className="size-2 rounded-full bg-green-500" />
+          <span className="size-1.5 rounded-full bg-green-500" />
           Выполнен
         </span>
 
         <span className="flex items-center gap-1">
-          <span className="size-2 rounded-full bg-yellow-400" />
+          <span className="size-1.5 rounded-full bg-yellow-400" />
           Частично
         </span>
 
         <span className="flex items-center gap-1">
-          <span className="size-2 rounded-full bg-red-400" />
+          <span className="size-1.5 rounded-full bg-red-400" />
           Пропущен
         </span>
 
         <span className="flex items-center gap-1">
-          <span className="size-2 rounded-full bg-gray-500" />
+          <span className="size-1.5 rounded-full bg-gray-500" />
           Будущий
         </span>
       </div>

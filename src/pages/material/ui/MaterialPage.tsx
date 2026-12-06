@@ -27,6 +27,7 @@ import {
   readMaterialFile,
   type ConvertedFilePreview as ConvertedFilePreviewData,
 } from '@/features/material-files';
+import { useRecentMaterials } from '@/features/recent-materials';
 import { Badge, Button, Card, Input, Typography, toast } from '@/shared/ui';
 
 const PresentationPreview = lazy(loadPresentationPreview);
@@ -70,6 +71,10 @@ export function MaterialPage() {
     materialFiles
       .map((file, index) => ({ file, index }))
       .filter(({ file }) => file.name.toLocaleLowerCase('ru-RU').includes(normalizedQuery)) ?? [];
+
+  useEffect(() => {
+    if (material) useRecentMaterials.getState().record(dayNumber, material.id);
+  }, [dayNumber, material]);
 
   function selectOffset(offset: number) {
     if (!materialFiles.length || selectedIndex < 0) return;

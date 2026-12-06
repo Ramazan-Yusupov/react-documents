@@ -6,6 +6,8 @@ type CardMaxWidth = 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl' | '5xl' | 
 
 interface CardProps {
   title?: string;
+  titleSize?: 'sm' | 'md' | 'lg';
+  titleClassName?: string;
   border?: string;
   rounded?: string;
   maxWidth?: CardMaxWidth;
@@ -35,6 +37,8 @@ const maxWidthClass: Record<CardMaxWidth, string> = {
 
 export function Card({
   title,
+  titleSize = 'md',
+  titleClassName,
   children,
   maxWidth,
   maxHeight,
@@ -72,7 +76,7 @@ export function Card({
       >
         {(title || headerRight) && (
           <div className="flex-between gap-3">
-            {title ? <Badge text={title} /> : <span />}
+            {title ? <Badge text={title} size={titleSize} className={titleClassName} /> : <span />}
             {headerRight}
           </div>
         )}

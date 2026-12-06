@@ -9,11 +9,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TodayPage } from './TodayPage';
 
-const renderDay1 = () => render(
-  <MemoryRouter initialEntries={['/?day=1']}>
-    <TodayPage />
-  </MemoryRouter>,
-);
+const renderDay1 = () =>
+  render(
+    <MemoryRouter initialEntries={['/?day=1']}>
+      <TodayPage />
+    </MemoryRouter>,
+  );
 
 beforeEach(() => {
   usePlanStore.getState().reset();
@@ -26,7 +27,7 @@ describe('страница материалов', () => {
   it('показывает первый день и стартовый материал', () => {
     renderDay1();
     expect(screen.getByText('День 1 из 30')).toBeTruthy();
-    expect(screen.getByText('Первый материал')).toBeTruthy();
+    expect(screen.getAllByText('Первый материал').length).toBeGreaterThan(0);
     expect(screen.getByText('Проверено материалов')).toBeTruthy();
   });
 
@@ -35,10 +36,14 @@ describe('страница материалов', () => {
     usePlanStore.setState({
       template: {
         ...template,
-        days: template.days.map((day) => day.day === 1 ? {
-          ...day,
-          tasks: day.tasks.map((task) => ({ ...task, files: undefined }) as never),
-        } : day),
+        days: template.days.map((day) =>
+          day.day === 1
+            ? {
+                ...day,
+                tasks: day.tasks.map((task) => ({ ...task, files: undefined }) as never),
+              }
+            : day,
+        ),
       },
     });
 
@@ -50,20 +55,24 @@ describe('страница материалов', () => {
     renderDay1();
     fireEvent.click(screen.getByRole('checkbox', { name: /Первый материал/ }));
     expect(Object.keys(useProgressStore.getState().completed)).toHaveLength(1);
-    expect(screen.getByRole('checkbox', { name: /Первый материал/ }).getAttribute('aria-checked')).toBe('true');
+    expect(
+      screen.getByRole('checkbox', { name: /Первый материал/ }).getAttribute('aria-checked'),
+    ).toBe('true');
     expect(screen.getByText('1 из 1')).toBeTruthy();
   });
 
   it('создаёт отдельный материал без полей XP и таймера', () => {
     renderDay1();
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить карточку, заметку или материал' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Добавить карточку, заметку или материал' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Создать материал' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Название материала' }), {
       target: { value: 'Документы по участку №12' },
     });
     expect(screen.queryByRole('button', { name: 'Во всех днях' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Создать материал' }));
-    expect(screen.getByText('Документы по участку №12')).toBeTruthy();
+    expect(screen.getAllByText('Документы по участку №12').length).toBeGreaterThan(0);
     expect(screen.queryByText(/XP/)).toBeNull();
   });
 
@@ -82,7 +91,9 @@ describe('страница материалов', () => {
     usePlanStore.getState().addWidget(1, 'day-notes', 'day');
     const page = renderDay1();
     fireEvent.click(screen.getByRole('button', { name: 'Редактировать заметки дня' }));
-    fireEvent.change(screen.getByLabelText('Текст заметки'), { target: { value: 'Важная запись' } });
+    fireEvent.change(screen.getByLabelText('Текст заметки'), {
+      target: { value: 'Важная запись' },
+    });
     page.unmount();
     renderDay1();
     expect(screen.getByText('Важная запись', { selector: 'p' })).toBeTruthy();

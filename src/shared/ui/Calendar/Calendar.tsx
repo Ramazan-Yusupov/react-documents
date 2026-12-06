@@ -20,6 +20,7 @@ interface CalendarProps {
   leading?: number;
   weekdays?: readonly string[];
   className?: string;
+  compact?: boolean;
 }
 
 const statusStyles: Record<CalendarStatus, string> = {
@@ -39,11 +40,18 @@ export function Calendar({
   leading = 0,
   weekdays,
   className,
+  compact = false,
 }: CalendarProps) {
   return (
-    <div className={cn('grid grid-cols-7 gap-1.5 p-1', className)}>
+    <div className={cn('grid grid-cols-7', compact ? 'gap-1' : 'gap-1.5 p-1', className)}>
       {weekdays?.map((weekday) => (
-        <span key={weekday} className="pb-1 text-center text-[10px] text-gray-500">
+        <span
+          key={weekday}
+          className={cn(
+            'text-center text-gray-500',
+            compact ? 'pb-0.5 text-[9px]' : 'pb-1 text-[10px]',
+          )}
+        >
           {weekday}
         </span>
       ))}
@@ -60,7 +68,8 @@ export function Calendar({
           title={cell.hint}
           onClick={() => onSelect?.(cell.value)}
           className={cn(
-            'flex-center aspect-square rounded-lg border text-xs outline-none transition-colors',
+            'flex-center rounded-lg border outline-none transition-colors',
+            compact ? 'h-9 text-[11px]' : 'aspect-square text-xs',
             'hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:opacity-40',
             statusStyles[cell.status ?? 'future'],
             today === cell.value && 'border-blue-500 text-blue-300',

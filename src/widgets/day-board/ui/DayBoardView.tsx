@@ -7,7 +7,8 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 
 import type { EditScope, PlanDay, PlanWidgetType } from '@/entities/plan';
 
-import { Card } from '@/shared/ui';
+import { Button, Card } from '@/shared/ui';
+import { FaChevronDown, FaChevronUp } from 'react-icons/fa6';
 
 import { AddContentMenu } from './AddContentMenu';
 import { DragPreview } from './DragPreview';
@@ -21,6 +22,7 @@ import { StandaloneTaskItem } from './StandaloneTaskItem';
 import { getContentSortableId, getDayContentOrder } from '../model/getDayContentOrder';
 import { getGroupTasks } from '../model/getGroupTasks';
 import { useDayBoardDnd } from '../model/useDayBoardDnd';
+import { isGroupCollapsed, useCollapsedGroups } from '../model/useCollapsedGroups';
 
 interface DayBoardViewProps {
   day: number;
@@ -28,24 +30,26 @@ interface DayBoardViewProps {
   onAddWidget: (type: PlanWidgetType, scope: EditScope) => string | null;
 }
 
-export function DayBoardView({
-  day,
-  planDay,
-  onAddWidget,
-}: DayBoardViewProps) {
+export function DayBoardView({ day, planDay, onAddWidget }: DayBoardViewProps) {
   const [searchActive, setSearchActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchParams] = useSearchParams();
   const contentRef = useRef<HTMLDivElement>(null);
   const highlightTarget = searchParams.get('highlight') ?? '';
   const contentOrder = getDayContentOrder(planDay);
+  const collapsedGroups = useCollapsedGroups((state) => state.collapsed);
+  const setCollapsedForDay = useCollapsedGroups((state) => state.setForDay);
+  const allGroupsCollapsed =
+    planDay.groups.length > 0 &&
+    planDay.groups.every((group) => isGroupCollapsed(collapsedGroups, day, group.id));
 
   useEffect(() => {
     if (!highlightTarget || searchActive) return;
 
     const frame = requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        contentRef.current?.querySelector<HTMLElement>('[data-search-highlight="true"]')
+        contentRef.current
+          ?.querySelector<HTMLElement>('[data-search-highlight="true"]')
           ?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
       });
     });
@@ -85,74 +89,112 @@ export function DayBoardView({
 
       {!searchActive && <AddContentMenu day={day} planDay={planDay} onAddWidget={onAddWidget} />}
 
-      {!searchActive && <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-        onDragCancel={resetDragState}
-      >
-        <div ref={contentRef} className="min-h-0 flex-none overflow-visible space-y-4 pr-1 scrollbar-none xl:flex-1 xl:overflow-y-auto xl:overscroll-contain">
-          <SortableContext
-            items={contentOrder.map(getContentSortableId)}
-            strategy={verticalListSortingStrategy}
+      {!searchActive && planDay.groups.length > 1 && (
+        <div className="flex justify-end">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={allGroupsCollapsed ? <FaChevronDown /> : <FaChevronUp />}
+            onClick={() =>
+              setCollapsedForDay(
+                day,
+                planDay.groups.map((group) => group.id),
+                !allGroupsCollapsed,
+              )
+            }
           >
-            {contentOrder.map((item) => {
-              if (item.type === 'group') {
-                const group = planDay.groups.find((current) => current.id === item.id);
-
-                if (!group) return null;
-
-                const tasks = getGroupTasks(planDay.tasks, group.id);
-
-                return (
-                  <SortableContentItem key={`group-${group.id}`} item={item}
-                    highlighted={highlightTarget === `group:${group.id}`}>
-                    <GroupContentItem day={day} group={group} tasks={tasks} highlightTarget={highlightTarget} />
-                  </SortableContentItem>
-                );
-              }
-
-              if (item.type === 'task') {
-                const task = planDay.tasks.find(
-                  (current) => current.id === item.id && current.groupId === null,
-                );
-
-                if (!task) return null;
-
-                return (
-                  <SortableContentItem key={`task-${task.id}`} item={item}
-                    highlighted={highlightTarget === `task:${task.id}`}>
-                    <StandaloneTaskItem task={task} day={day} />
-                  </SortableContentItem>
-                );
-              }
-
-              const widget = planDay.widgets.find((current) => current.id === item.id);
-
-              if (!widget) return null;
-
-              return (
-                <SortableContentItem key={`widget-${widget.id}`} item={item}
-                  highlighted={highlightTarget === `widget:${widget.id}`}>
-                  <PlanWidgetItem day={day} widget={widget} />
-                </SortableContentItem>
-              );
-            })}
-          </SortableContext>
+            {allGroupsCollapsed ? 'Развернуть все карточки' : 'Свернуть все карточки'}
+          </Button>
         </div>
+      )}
 
-        {createPortal(
-          <DragOverlay adjustScale={false} dropAnimation={null}>
-            {activeDragItem && activeDragSize ? (
-              <DragPreview size={activeDragSize}>
-                <DragPreviewContent item={activeDragItem} day={day} planDay={planDay} />
-              </DragPreview>
-            ) : null}
-          </DragOverlay>,
-          document.body,
-        )}
-      </DndContext>}
+      {!searchActive && (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+          onDragCancel={resetDragState}
+        >
+          <div
+            ref={contentRef}
+            className="min-h-0 flex-none overflow-visible space-y-4 pr-1 scrollbar-none xl:flex-1 xl:overflow-y-auto xl:overscroll-contain"
+          >
+            <SortableContext
+              items={contentOrder.map(getContentSortableId)}
+              strategy={verticalListSortingStrategy}
+            >
+              {contentOrder.map((item) => {
+                if (item.type === 'group') {
+                  const group = planDay.groups.find((current) => current.id === item.id);
+
+                  if (!group) return null;
+
+                  const tasks = getGroupTasks(planDay.tasks, group.id);
+
+                  return (
+                    <SortableContentItem
+                      key={`group-${group.id}`}
+                      item={item}
+                      highlighted={highlightTarget === `group:${group.id}`}
+                    >
+                      <GroupContentItem
+                        day={day}
+                        group={group}
+                        tasks={tasks}
+                        highlightTarget={highlightTarget}
+                      />
+                    </SortableContentItem>
+                  );
+                }
+
+                if (item.type === 'task') {
+                  const task = planDay.tasks.find(
+                    (current) => current.id === item.id && current.groupId === null,
+                  );
+
+                  if (!task) return null;
+
+                  return (
+                    <SortableContentItem
+                      key={`task-${task.id}`}
+                      item={item}
+                      highlighted={highlightTarget === `task:${task.id}`}
+                    >
+                      <StandaloneTaskItem task={task} day={day} />
+                    </SortableContentItem>
+                  );
+                }
+
+                const widget = planDay.widgets.find((current) => current.id === item.id);
+
+                if (!widget) return null;
+
+                return (
+                  <SortableContentItem
+                    key={`widget-${widget.id}`}
+                    item={item}
+                    highlighted={highlightTarget === `widget:${widget.id}`}
+                  >
+                    <PlanWidgetItem day={day} widget={widget} />
+                  </SortableContentItem>
+                );
+              })}
+            </SortableContext>
+          </div>
+
+          {createPortal(
+            <DragOverlay adjustScale={false} dropAnimation={null}>
+              {activeDragItem && activeDragSize ? (
+                <DragPreview size={activeDragSize}>
+                  <DragPreviewContent item={activeDragItem} day={day} planDay={planDay} />
+                </DragPreview>
+              ) : null}
+            </DragOverlay>,
+            document.body,
+          )}
+        </DndContext>
+      )}
     </Card>
   );
 }
