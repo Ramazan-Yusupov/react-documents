@@ -7,6 +7,7 @@ const collapseKey = (day: number, groupId: string) => `${day}:${groupId}`;
 interface CollapsedGroupsState {
   collapsed: Record<string, true>;
   toggle: (day: number, groupId: string) => void;
+  setCollapsed: (day: number, groupId: string, value: boolean) => void;
   setForDay: (day: number, groupIds: string[], value: boolean) => void;
 }
 
@@ -20,6 +21,14 @@ export const useCollapsedGroups = create<CollapsedGroupsState>()(
           const key = collapseKey(day, groupId);
           if (collapsed[key]) delete collapsed[key];
           else collapsed[key] = true;
+          return { collapsed };
+        }),
+      setCollapsed: (day, groupId, value) =>
+        set((state) => {
+          const collapsed = { ...state.collapsed };
+          const key = collapseKey(day, groupId);
+          if (value) collapsed[key] = true;
+          else delete collapsed[key];
           return { collapsed };
         }),
       setForDay: (day, groupIds, value) =>

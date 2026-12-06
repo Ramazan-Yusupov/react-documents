@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TodayPage } from './TodayPage';
+import { useCollapsedGroups } from '@/widgets/day-board';
 
 const renderDay1 = () =>
   render(
@@ -19,6 +20,7 @@ const renderDay1 = () =>
 beforeEach(() => {
   usePlanStore.getState().reset();
   useProgressStore.setState({ ...createInitialProgress(), startDate: todayISO() });
+  useCollapsedGroups.setState({ collapsed: {} });
 });
 
 afterEach(cleanup);
@@ -97,5 +99,24 @@ describe('страница материалов', () => {
     page.unmount();
     renderDay1();
     expect(screen.getByText('Важная запись', { selector: 'p' })).toBeTruthy();
+  });
+
+  it('позволяет свернуть карточку после временного раскрытия из поиска', () => {
+    const firstDay = usePlanStore.getState().template.days[0]!;
+    const group = firstDay.groups[0]!;
+    const task = firstDay.tasks.find((item) => item.groupId === group.id)!;
+    useCollapsedGroups.setState({ collapsed: { [`1:${group.id}`]: true } });
+
+    render(
+      <MemoryRouter initialEntries={[`/?day=1&highlight=task:${task.id}`]}>
+        <TodayPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(task.title)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: `Свернуть карточку ${group.title}` }));
+    expect(screen.queryByText(task.title)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: `Развернуть карточку ${group.title}` }));
+    expect(screen.getByText(task.title)).toBeTruthy();
   });
 });

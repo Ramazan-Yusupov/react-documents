@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FaChevronDown, FaChevronUp } from 'react-icons/fa6';
+import { useSearchParams } from 'react-router-dom';
 
 import type { PlanGroup, PlanTask } from '@/entities/plan';
 
@@ -20,8 +21,10 @@ interface GroupContentItemProps {
 
 export function GroupContentItem({ day, group, tasks, highlightTarget }: GroupContentItemProps) {
   const [materialsExpanded, setMaterialsExpanded] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
   const collapsedGroups = useCollapsedGroups((state) => state.collapsed);
   const toggleCollapsed = useCollapsedGroups((state) => state.toggle);
+  const setCollapsed = useCollapsedGroups((state) => state.setCollapsed);
   const hasHiddenMaterials = tasks.length > COLLAPSED_MATERIALS_COUNT;
   const sortedTasks = [...tasks].sort((first, second) => {
     const firstHasFiles = (first.files?.length ?? 0) > 0;
@@ -31,7 +34,23 @@ export function GroupContentItem({ day, group, tasks, highlightTarget }: GroupCo
   });
   const highlightedTask = sortedTasks.find((task) => highlightTarget === `task:${task.id}`);
   const storedCollapsed = isGroupCollapsed(collapsedGroups, day, group.id);
-  const collapsed = storedCollapsed && !highlightedTask && highlightTarget !== `group:${group.id}`;
+  const relevantHighlight = highlightedTask
+    ? (highlightTarget ?? '')
+    : highlightTarget === `group:${group.id}`
+      ? highlightTarget
+      : '';
+  const forcedOpen = Boolean(relevantHighlight);
+  const collapsed = storedCollapsed && !forcedOpen;
+  const handleCollapseToggle = () => {
+    if (forcedOpen) {
+      setCollapsed(day, group.id, true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('highlight');
+      setSearchParams(nextParams, { replace: true });
+      return;
+    }
+    toggleCollapsed(day, group.id);
+  };
   const collapsedTasks = sortedTasks.slice(0, COLLAPSED_MATERIALS_COUNT);
   const visibleCollapsedTasks =
     highlightedTask && !collapsedTasks.includes(highlightedTask)
@@ -50,7 +69,7 @@ export function GroupContentItem({ day, group, tasks, highlightTarget }: GroupCo
           className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left outline-none hover:text-white focus-visible:ring-2 focus-visible:ring-blue-500/50"
           aria-expanded={!collapsed}
           aria-label={`${collapsed ? 'Развернуть' : 'Свернуть'} карточку ${group.title}`}
-          onClick={() => toggleCollapsed(day, group.id)}
+          onClick={handleCollapseToggle}
         >
           {collapsed ? (
             <FaChevronDown className="shrink-0 text-slate-500" size={12} />
