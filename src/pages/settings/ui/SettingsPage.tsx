@@ -1,18 +1,24 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   createFullBackup,
+  deleteCloudBackup,
+  downloadCloudBackup,
   inspectFullBackup,
+  listCloudBackups,
   restore,
   restoreFullBackup,
   snapshot,
+  uploadCloudBackup,
   validateBackup,
+  type CloudBackup,
   type InspectedBackup,
+  type BackupRestoreMode,
 } from '@/features/backup';
 import { useAccount } from '@/features/account';
 import { useProgressStore } from '@/entities/progress';
 import { supabase } from '@/shared/config/supabase';
-import { Button, Card, Input, Modal, Typography, toast } from '@/shared/ui';
+import { Button, Card, Input, Modal, Select, Typography, toast } from '@/shared/ui';
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -43,10 +49,59 @@ export function SettingsPage() {
   const [legacyBackup, setLegacyBackup] = useState<unknown>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetPassword, setResetPassword] = useState('');
+  const [importMode, setImportMode] = useState<BackupRestoreMode>('replace');
+  const [importPassword, setImportPassword] = useState('');
+  const [cloudBackups, setCloudBackups] = useState<CloudBackup[]>([]);
+  const [cloudLoading, setCloudLoading] = useState(false);
+
+  async function refreshCloudBackups() {
+    if (!account) {
+      setCloudBackups([]);
+      return;
+    }
+    setCloudLoading(true);
+    try {
+      setCloudBackups(await listCloudBackups());
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось загрузить облачные копии.');
+    } finally {
+      setCloudLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!account) return;
+    let active = true;
+    void listCloudBackups()
+      .then((backups) => {
+        if (active) setCloudBackups(backups);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          toast.error(
+            error instanceof Error ? error.message : 'Не удалось загрузить облачные копии.',
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [account]);
+
+  async function recordBackupEvent(kind: 'export' | 'import', details: Record<string, unknown>) {
+    if (!supabase || !account) return;
+    await supabase.functions.invoke('email-login', {
+      body: { action: 'record-backup-event', kind, details },
+    });
+  }
 
   function handleJsonExport() {
     const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' });
     download(blob, `documents-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    void recordBackupEvent('export', {
+      format: 'json',
+      files: 0,
+    });
     toast.success('JSON-копия создана. Прикреплённые файлы в неё не входят.');
   }
 
@@ -58,12 +113,84 @@ export function SettingsPage() {
         setProgress(`Добавление файлов: ${completed} из ${total}`),
       );
       download(blob, `documents-full-backup-${new Date().toISOString().slice(0, 10)}.zip`);
+      void recordBackupEvent('export', {
+        format: 'zip',
+        files: summary.files,
+        file_bytes: summary.fileBytes,
+        materials: summary.materials,
+      });
       toast.success(`Полная копия создана: ${summary.files} файлов.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось создать полную копию.');
     } finally {
       setBusy(false);
       setProgress('');
+    }
+  }
+
+  async function handleCloudExport() {
+    if (!account) return;
+    setBusy(true);
+    setProgress('Подготовка облачной копии…');
+    try {
+      const { blob, summary } = await createFullBackup((completed, total) =>
+        setProgress(`Добавление файлов: ${completed} из ${total}`),
+      );
+      const backup = await uploadCloudBackup(account.id, blob, summary);
+      setCloudBackups((current) => [backup, ...current]);
+      void recordBackupEvent('export', {
+        destination: 'cloud',
+        format: 'zip',
+        files: summary.files,
+        file_bytes: summary.fileBytes,
+        archive_bytes: blob.size,
+        materials: summary.materials,
+      });
+      toast.success('Облачная резервная копия создана.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось сохранить облачную копию.');
+    } finally {
+      setBusy(false);
+      setProgress('');
+    }
+  }
+
+  async function openCloudBackup(backup: CloudBackup) {
+    setBusy(true);
+    setProgress('Загрузка облачной копии…');
+    try {
+      setInspected(await inspectFullBackup(await downloadCloudBackup(backup)));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось открыть облачную копию.');
+    } finally {
+      setBusy(false);
+      setProgress('');
+    }
+  }
+
+  async function downloadStoredBackup(backup: CloudBackup) {
+    setBusy(true);
+    try {
+      const file = await downloadCloudBackup(backup);
+      download(file, backup.fileName);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось скачать облачную копию.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeCloudBackup(backup: CloudBackup) {
+    if (!window.confirm(`Удалить резервную копию от ${formatDate(backup.createdAt)}?`)) return;
+    setBusy(true);
+    try {
+      await deleteCloudBackup(backup);
+      setCloudBackups((current) => current.filter((item) => item.id !== backup.id));
+      toast.success('Облачная копия удалена.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось удалить облачную копию.');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -92,14 +219,28 @@ export function SettingsPage() {
     if (busy) return;
     setInspected(null);
     setLegacyBackup(null);
+    setImportMode('replace');
+    setImportPassword('');
   }
 
   async function confirmImport() {
     setBusy(true);
     try {
+      const replacesData = !inspected || importMode === 'replace';
+      if (account && replacesData) {
+        if (!supabase || !importPassword) throw new Error('Введите текущий пароль.');
+        const { data, error } = await supabase.functions.invoke('email-login', {
+          body: { action: 'authorize-backup-restore', password: importPassword },
+        });
+        if (error || data?.error) {
+          throw new Error(data?.error || error?.message || 'Не удалось подтвердить пароль.');
+        }
+      }
       if (inspected) {
-        await restoreFullBackup(inspected, (completed, total) =>
-          setProgress(`Восстановление файлов: ${completed} из ${total}`),
+        await restoreFullBackup(
+          inspected,
+          (completed, total) => setProgress(`Восстановление файлов: ${completed} из ${total}`),
+          importMode,
         );
       } else if (validateBackup(legacyBackup)) {
         restore(legacyBackup);
@@ -107,8 +248,17 @@ export function SettingsPage() {
         throw new Error('Резервная копия больше недоступна.');
       }
       toast.success('Данные успешно восстановлены.');
+      void recordBackupEvent('import', {
+        format: inspected ? 'zip' : 'json',
+        mode: inspected ? importMode : 'replace',
+        files: inspected?.summary.files ?? 0,
+        file_bytes: inspected?.summary.fileBytes ?? 0,
+        materials: inspected?.summary.materials ?? null,
+      });
       setInspected(null);
       setLegacyBackup(null);
+      setImportMode('replace');
+      setImportPassword('');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось восстановить данные.');
     } finally {
@@ -156,7 +306,7 @@ export function SettingsPage() {
       </header>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Card title="Резервная копия">
+        <Card title="Резервная копия" classNameMain="order-1">
           <Typography align="start" tone="muted" className="text-sm">
             Полная ZIP-копия содержит карточки, материалы, заметки, настройки и прикреплённые файлы
             с проверкой целостности.
@@ -169,6 +319,16 @@ export function SettingsPage() {
           >
             Создать полную ZIP-копию
           </Button>
+          {account && (
+            <Button
+              variant="secondary"
+              fullWidth
+              disabled={busy || cloudBackups.length >= 10}
+              onClick={() => void handleCloudExport()}
+            >
+              Сохранить ZIP в облако
+            </Button>
+          )}
           <Button variant="secondary" fullWidth disabled={busy} onClick={handleJsonExport}>
             Экспортировать только данные JSON
           </Button>
@@ -193,7 +353,7 @@ export function SettingsPage() {
           </Typography>
         </Card>
 
-        <Card title="О приложении">
+        <Card title="О приложении" classNameMain="order-4">
           <div className="flex justify-between gap-3">
             <Typography align="start" tone="muted">
               Приложение
@@ -209,7 +369,12 @@ export function SettingsPage() {
         </Card>
 
         {account && (
-          <Card title="Сброс календаря" border="1px" borderColor="rgba(239, 68, 68, 0.3)">
+          <Card
+            title="Сброс календаря"
+            classNameMain="order-3"
+            border="1px"
+            borderColor="rgba(239, 68, 68, 0.3)"
+          >
             <Typography align="start" tone="muted" className="text-sm">
               Очищает даты выполнения, частичный прогресс и активность календаря. Карточки,
               материалы, заметки и файлы сохраняются.
@@ -217,6 +382,72 @@ export function SettingsPage() {
             <Button variant="danger" fullWidth disabled={busy} onClick={() => setResetOpen(true)}>
               Сбросить календарь
             </Button>
+          </Card>
+        )}
+        {account && (
+          <Card title="Облачные резервные копии" classNameMain="order-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Typography align="start" tone="muted" className="text-sm">
+                {cloudBackups.length} из 10 копий ·{' '}
+                {formatBytes(cloudBackups.reduce((total, backup) => total + backup.sizeBytes, 0))}{' '}
+                из 1 ГБ
+              </Typography>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={cloudLoading || busy}
+                onClick={() => void refreshCloudBackups()}
+              >
+                {cloudLoading ? 'Обновление…' : 'Обновить'}
+              </Button>
+            </div>
+            {cloudBackups.length === 0 ? (
+              <Typography align="start" tone="muted" className="text-sm">
+                Облачных копий пока нет.
+              </Typography>
+            ) : (
+              <div className="scrollbar-styled grid max-h-65 gap-3 overflow-y-auto overscroll-contain pr-2">
+                {cloudBackups.map((backup) => (
+                  <div
+                    key={backup.id}
+                    className="grid gap-3 rounded-xl border border-slate-700 bg-slate-950/50 p-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-white">{backup.fileName}</p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        {formatDate(backup.createdAt)} · {formatBytes(backup.sizeBytes)} ·{' '}
+                        {backup.filesCount} файлов · {backup.materialsCount} материалов
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void openCloudBackup(backup)}
+                      >
+                        Восстановить
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => void downloadStoredBackup(backup)}
+                      >
+                        Скачать
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="dangerOutline"
+                        disabled={busy}
+                        onClick={() => void removeCloudBackup(backup)}
+                      >
+                        Удалить
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
         )}
       </div>
@@ -229,27 +460,70 @@ export function SettingsPage() {
       >
         <div className="grid gap-4">
           {inspected ? (
-            <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-              <Summary label="Дней" value={inspected.summary.days} />
-              <Summary label="Карточек" value={inspected.summary.cards} />
-              <Summary label="Материалов" value={inspected.summary.materials} />
-              <Summary label="Заметок" value={inspected.summary.notes} />
-              <Summary label="Файлов" value={inspected.summary.files} />
-              <Summary label="Размер файлов" value={formatBytes(inspected.summary.fileBytes)} />
-            </div>
+            <>
+              <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+                <Summary label="Дней" value={inspected.summary.days} />
+                <Summary label="Карточек" value={inspected.summary.cards} />
+                <Summary label="Материалов" value={inspected.summary.materials} />
+                <Summary label="Заметок" value={inspected.summary.notes} />
+                <Summary label="Файлов" value={inspected.summary.files} />
+                <Summary label="Размер файлов" value={formatBytes(inspected.summary.fileBytes)} />
+              </div>
+              <Select
+                label="Способ восстановления"
+                value={importMode}
+                onChange={(event) => {
+                  setImportMode(event.target.value as BackupRestoreMode);
+                  setImportPassword('');
+                }}
+                options={[
+                  { value: 'replace', label: 'Заменить текущие данные' },
+                  { value: 'merge', label: 'Объединить без дубликатов файлов' },
+                ]}
+              />
+            </>
           ) : (
             <p className="text-sm text-gray-400">Выбрана JSON-копия без прикреплённых файлов.</p>
           )}
-          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
-            Текущие карточки, материалы, заметки и статусы будут заменены данными из копии.
+          <div
+            className={`rounded-xl border p-3 text-sm ${
+              importMode === 'merge' && inspected
+                ? 'border-blue-500/30 bg-blue-500/10 text-blue-200'
+                : 'border-red-500/30 bg-red-500/10 text-red-200'
+            }`}
+          >
+            {importMode === 'merge' && inspected
+              ? 'Данные из копии будут добавлены к текущим. Одинаковые файлы по контрольной сумме не дублируются.'
+              : 'Текущие карточки, материалы, заметки и статусы будут заменены данными из копии.'}
           </div>
+          {account && (!inspected || importMode === 'replace') && (
+            <Input
+              label="Текущий пароль"
+              type="password"
+              autoComplete="current-password"
+              value={importPassword}
+              onChange={(event) => setImportPassword(event.target.value)}
+              placeholder="Введите пароль аккаунта"
+            />
+          )}
           {progress && <p className="text-xs text-gray-400">{progress}</p>}
           <div className="grid gap-2 sm:grid-cols-2">
             <Button variant="ghost" disabled={busy} onClick={closeImport}>
               Отмена
             </Button>
-            <Button variant="danger" disabled={busy} onClick={() => void confirmImport()}>
-              {busy ? 'Восстановление…' : 'Заменить текущие данные'}
+            <Button
+              variant="danger"
+              disabled={
+                busy ||
+                (Boolean(account) && (!inspected || importMode === 'replace') && !importPassword)
+              }
+              onClick={() => void confirmImport()}
+            >
+              {busy
+                ? 'Восстановление…'
+                : importMode === 'merge' && inspected
+                  ? 'Объединить данные'
+                  : 'Заменить текущие данные'}
             </Button>
           </div>
         </div>
@@ -302,4 +576,11 @@ function Summary({ label, value }: { label: string; value: string | number }) {
       <p className="mt-1 font-semibold text-white">{value}</p>
     </div>
   );
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat('ru-RU', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value));
 }

@@ -127,6 +127,113 @@ Deno.serve(async (request) => {
       return (count ?? 0) >= 5;
     };
 
+    if (action === 'record-backup-event') {
+      const authorization = request.headers.get('Authorization') ?? '';
+      const userClient = createClient(url, anonKey, {
+        global: { headers: { Authorization: authorization } },
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { data: userData } = await userClient.auth.getUser();
+      const user = userData.user;
+      if (!user) return json({ error: 'Требуется вход в аккаунт.' }, 401);
+      const { data: verifiedSession } = await userClient.rpc('current_session_is_verified');
+      if (!verifiedSession) return json({ error: 'Требуется подтверждённая сессия.' }, 403);
+      const kind = body.kind === 'export' ? 'exported' : body.kind === 'import' ? 'imported' : null;
+      if (!kind) return json({ error: 'Недопустимый тип события.' }, 400);
+      const details = body.details && typeof body.details === 'object' ? body.details : {};
+      await admin.from('audit_logs').insert({
+        actor_id: user.id,
+        target_user_id: user.id,
+        event_type: `backup.${kind}`,
+        severity: 'info',
+        entity_type: 'backup',
+        entity_id: user.id,
+        details: {
+          ...details,
+          ip_address: metadata.ipAddress,
+          user_agent: metadata.userAgent,
+        },
+      });
+      return json({ success: true });
+    }
+
+    if (action === 'authorize-backup-restore') {
+      const authorization = request.headers.get('Authorization') ?? '';
+      const userClient = createClient(url, anonKey, {
+        global: { headers: { Authorization: authorization } },
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { data: userData } = await userClient.auth.getUser();
+      const user = userData.user;
+      if (!user?.email) return json({ error: 'Требуется вход в аккаунт.' }, 401);
+
+      const { data: verifiedSession } = await userClient.rpc('current_session_is_verified');
+      if (!verifiedSession) {
+        return json({ error: 'Требуется подтверждённая сессия.' }, 403);
+      }
+
+      const password = String(body.password || '');
+      if (!password) return json({ error: 'Введите текущий пароль.' }, 400);
+      const login = user.email.toLowerCase();
+      if (await isTemporarilyBlocked(login)) {
+        await recordAttempt({
+          login,
+          userId: user.id,
+          stage: 'password',
+          outcome: 'blocked',
+          reason: 'Слишком много попыток подтверждения восстановления резервной копии',
+        });
+        return json({ error: 'Слишком много неверных попыток. Повторите через 15 минут.' }, 429);
+      }
+
+      const passwordClient = createClient(url, anonKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { error: passwordError } = await passwordClient.auth.signInWithPassword({
+        email: user.email,
+        password,
+      });
+      await passwordClient.auth.signOut({ scope: 'local' });
+      if (passwordError) {
+        await recordAttempt({
+          login,
+          userId: user.id,
+          stage: 'password',
+          outcome: 'failed',
+          reason: 'Неверный пароль при восстановлении резервной копии',
+        });
+        await admin.from('audit_logs').insert({
+          actor_id: user.id,
+          target_user_id: user.id,
+          event_type: 'backup.restore_failed',
+          severity: 'warning',
+          entity_type: 'backup',
+          entity_id: user.id,
+          details: {
+            reason: 'Неверный пароль',
+            ip_address: metadata.ipAddress,
+            user_agent: metadata.userAgent,
+          },
+        });
+        return json({ error: 'Неверный пароль.' }, 403);
+      }
+
+      await admin.from('audit_logs').insert({
+        actor_id: user.id,
+        target_user_id: user.id,
+        event_type: 'backup.restore_authorized',
+        severity: 'warning',
+        entity_type: 'backup',
+        entity_id: user.id,
+        details: {
+          method: 'current_password',
+          ip_address: metadata.ipAddress,
+          user_agent: metadata.userAgent,
+        },
+      });
+      return json({ success: true });
+    }
+
     if (action === 'authorize-calendar-reset') {
       const authorization = request.headers.get('Authorization') ?? '';
       const userClient = createClient(url, anonKey, {

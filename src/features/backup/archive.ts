@@ -46,6 +46,8 @@ export interface InspectedBackup {
   summary: BackupSummary;
 }
 
+export type BackupRestoreMode = 'replace' | 'merge';
+
 function allStoredDays(backup: ReturnType<typeof snapshot>) {
   return [...backup.plan.template.days, ...Object.values(backup.plan.dayOverrides)];
 }
@@ -62,6 +64,122 @@ function collectFiles(days: PlanDay[]) {
     }
   }
   return [...files.values()];
+}
+
+function mergeBackup(
+  imported: ReturnType<typeof snapshot>,
+  fileIdMap: Map<string, string>,
+  archiveFiles: Map<string, ArchiveFile>,
+) {
+  const current = snapshot();
+  const currentDays = new Map(
+    effectiveDays(current).map((day) => [day.day, structuredClone(day)] as const),
+  );
+  const importedDays = effectiveDays(imported);
+  const taskIdMap = new Map<string, string>();
+  const originIdMap = new Map<string, string>();
+  const widgetIdMap = new Map<string, string>();
+  const seriesIdMap = new Map<string, string>();
+
+  for (const day of importedDays) {
+    for (const task of day.tasks) {
+      taskIdMap.set(task.id, crypto.randomUUID());
+      if (task.originId && !originIdMap.has(task.originId)) {
+        originIdMap.set(task.originId, crypto.randomUUID());
+      }
+    }
+    for (const widget of day.widgets) {
+      widgetIdMap.set(widget.id, crypto.randomUUID());
+      if (widget.seriesId && !seriesIdMap.has(widget.seriesId)) {
+        seriesIdMap.set(widget.seriesId, crypto.randomUUID());
+      }
+    }
+  }
+
+  for (const sourceDay of importedDays) {
+    const groupIdMap = new Map(sourceDay.groups.map((group) => [group.id, crypto.randomUUID()]));
+    const groups = sourceDay.groups.map((group) => ({
+      ...structuredClone(group),
+      id: groupIdMap.get(group.id)!,
+    }));
+    const tasks = sourceDay.tasks.map((task) => ({
+      ...structuredClone(task),
+      id: taskIdMap.get(task.id)!,
+      originId: task.originId ? originIdMap.get(task.originId) : undefined,
+      groupId: task.groupId ? (groupIdMap.get(task.groupId) ?? null) : null,
+      files: (task.files ?? []).map((file) => ({
+        ...structuredClone(file),
+        id: fileIdMap.get(file.id) ?? file.id,
+        checksum: archiveFiles.get(file.id)?.checksum ?? file.checksum,
+      })),
+    }));
+    const widgets = sourceDay.widgets.map((widget) => ({
+      ...structuredClone(widget),
+      id: widgetIdMap.get(widget.id)!,
+      seriesId: widget.seriesId ? seriesIdMap.get(widget.seriesId) : undefined,
+    }));
+    const sourceOrder = sourceDay.contentOrder ?? [
+      ...sourceDay.groups.map((group) => ({ type: 'group' as const, id: group.id })),
+      ...sourceDay.tasks.map((task) => ({ type: 'task' as const, id: task.id })),
+      ...sourceDay.widgets.map((widget) => ({ type: 'widget' as const, id: widget.id })),
+    ];
+    const contentOrder = sourceOrder.map((item) => ({
+      ...item,
+      id:
+        item.type === 'group'
+          ? (groupIdMap.get(item.id) ?? item.id)
+          : item.type === 'task'
+            ? (taskIdMap.get(item.id) ?? item.id)
+            : (widgetIdMap.get(item.id) ?? item.id),
+    }));
+    const target = currentDays.get(sourceDay.day);
+    if (target) {
+      const targetOrder = target.contentOrder ?? [
+        ...target.groups.map((group) => ({ type: 'group' as const, id: group.id })),
+        ...target.tasks.map((task) => ({ type: 'task' as const, id: task.id })),
+        ...target.widgets.map((widget) => ({ type: 'widget' as const, id: widget.id })),
+      ];
+      target.groups.push(...groups);
+      target.tasks.push(...tasks);
+      target.widgets.push(...widgets);
+      target.contentOrder = [...targetOrder, ...contentOrder];
+    } else {
+      currentDays.set(sourceDay.day, {
+        day: sourceDay.day,
+        groups,
+        tasks,
+        widgets,
+        contentOrder,
+      });
+    }
+  }
+
+  const completed = { ...current.progress.completed };
+  const quantities = { ...(current.progress.quantities ?? {}) };
+  for (const [oldId, newId] of taskIdMap) {
+    if (imported.progress.completed[oldId]) completed[newId] = imported.progress.completed[oldId];
+    const quantity = imported.progress.quantities?.[oldId];
+    if (quantity !== undefined) quantities[newId] = quantity;
+  }
+
+  return {
+    ...current,
+    exportedAt: new Date().toISOString(),
+    plan: {
+      schemaVersion: Math.max(current.plan.schemaVersion, imported.plan.schemaVersion),
+      template: {
+        ...current.plan.template,
+        days: [...currentDays.values()].sort((left, right) => left.day - right.day),
+      },
+      dayOverrides: {},
+    },
+    progress: {
+      ...current.progress,
+      completed,
+      quantities,
+      microBreaks: { ...imported.progress.microBreaks, ...current.progress.microBreaks },
+    },
+  } satisfies ReturnType<typeof snapshot>;
 }
 
 function summarize(backup: ReturnType<typeof snapshot>, files: ArchiveFile[]): BackupSummary {
@@ -181,8 +299,28 @@ export async function inspectFullBackup(source: File): Promise<InspectedBackup> 
 export async function restoreFullBackup(
   inspected: InspectedBackup,
   onProgress?: (completed: number, total: number) => void,
+  mode: BackupRestoreMode = 'replace',
 ) {
+  const fileIdMap = new Map<string, string>();
+  const existingChecksums = new Map<string, string>();
+  const existingFileIds = new Set<string>();
+  if (mode === 'merge') {
+    for (const file of collectFiles(allStoredDays(snapshot()))) {
+      existingFileIds.add(file.id);
+      if (file.checksum) existingChecksums.set(file.checksum, file.id);
+    }
+    for (const file of inspected.manifest.files) {
+      const existingId = existingChecksums.get(file.checksum);
+      const nextId = existingId ?? crypto.randomUUID();
+      fileIdMap.set(file.id, nextId);
+      existingChecksums.set(file.checksum, nextId);
+    }
+  } else {
+    for (const file of inspected.manifest.files) fileIdMap.set(file.id, file.id);
+  }
+
   const { reader, entries } = await openArchive(inspected.source);
+  const savedFileIds = new Set<string>();
   try {
     const entriesByName = new Map(entries.map((entry) => [entry.filename, entry]));
     for (let index = 0; index < inspected.manifest.files.length; index += 1) {
@@ -195,10 +333,24 @@ export async function restoreFullBackup(
       if (blob.size !== file.size || (await checksum(blob)) !== file.checksum) {
         throw new Error(`Файл «${file.name}» повреждён.`);
       }
-      await saveMaterialBlob(file.id, blob);
+      const targetId = fileIdMap.get(file.id)!;
+      if (!existingFileIds.has(targetId) && !savedFileIds.has(targetId)) {
+        await saveMaterialBlob(targetId, blob);
+        savedFileIds.add(targetId);
+      }
       onProgress?.(index + 1, inspected.manifest.files.length);
     }
-    restore(inspected.manifest.backup);
+    if (mode === 'merge') {
+      restore(
+        mergeBackup(
+          inspected.manifest.backup,
+          fileIdMap,
+          new Map(inspected.manifest.files.map((file) => [file.id, file])),
+        ),
+      );
+    } else {
+      restore(inspected.manifest.backup);
+    }
   } finally {
     await reader.close();
   }
