@@ -11,7 +11,7 @@ import type { PlanState } from './planStore.types';
 import type { UserPlanData } from './planSchema';
 
 const STORAGE_KEY = 'planer-user-plan-v2';
-const STORAGE_VERSION = 5;
+const STORAGE_VERSION = 6;
 
 export type { EditScope, PlanState } from './planStore.types';
 export type { TaskInput, TaskUpdate, WidgetUpdate } from './planStore.types';
@@ -39,6 +39,7 @@ export const usePlanStore = create<PlanState>()(
       migrate: (persistedState) => normalizePlanData(persistedState, true),
       partialize: (state): UserPlanData => ({
         schemaVersion: state.schemaVersion,
+        calendarStartDate: state.calendarStartDate,
         template: state.template,
         dayOverrides: state.dayOverrides,
       }),

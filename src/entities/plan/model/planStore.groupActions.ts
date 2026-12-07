@@ -1,6 +1,6 @@
 import type { PlanDay, PlanGroup } from './planSchema';
 import type { EditScope, PlanSetState, PlanGetState } from './planStore.types';
-import { appendContentOrder, createId, createTask, MAX_TASKS_PER_GROUP, updateAllDays, updateOneDay } from './planStore.helpers';
+import { appendContentOrder, createId, createTask, getEndOfCurrentYearPlanDay, getTodayPlanDay, MAX_TASKS_PER_GROUP, updateAllDays, updateOneDay } from './planStore.helpers';
 
 export function createPlanGroupActions(set: PlanSetState, _get: PlanGetState) {
   return {
@@ -18,7 +18,9 @@ export function createPlanGroupActions(set: PlanSetState, _get: PlanGetState) {
       });
 
       set((state) =>
-        scope === 'all' ? updateAllDays(state, updater) : updateOneDay(state, day, updater),
+        scope === 'all'
+          ? updateAllDays(state, updater, getTodayPlanDay(state), getEndOfCurrentYearPlanDay(state))
+          : updateOneDay(state, day, updater),
       );
 
       return group.id;
@@ -38,7 +40,9 @@ export function createPlanGroupActions(set: PlanSetState, _get: PlanGetState) {
       });
 
       set((state) =>
-        scope === 'all' ? updateAllDays(state, updater) : updateOneDay(state, day, updater),
+        scope === 'all'
+          ? updateAllDays(state, updater, getTodayPlanDay(state), getEndOfCurrentYearPlanDay(state))
+          : updateOneDay(state, day, updater),
       );
     },
 
@@ -53,7 +57,9 @@ export function createPlanGroupActions(set: PlanSetState, _get: PlanGetState) {
       });
 
       set((state) =>
-        scope === 'all' ? updateAllDays(state, updater) : updateOneDay(state, day, updater),
+        scope === 'all'
+          ? updateAllDays(state, updater, getTodayPlanDay(state), getEndOfCurrentYearPlanDay(state))
+          : updateOneDay(state, day, updater),
       );
     },
   };

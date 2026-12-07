@@ -28,6 +28,7 @@ import {
   type ConvertedFilePreview as ConvertedFilePreviewData,
 } from '@/features/material-files';
 import { useRecentMaterials } from '@/features/recent-materials';
+import { addDays, formatShortDate } from '@/shared/lib';
 import { Badge, Button, Card, Input, Typography, toast } from '@/shared/ui';
 
 const PresentationPreview = lazy(loadPresentationPreview);
@@ -38,6 +39,9 @@ export function MaterialPage() {
   const params = useParams<{ day: string; materialId: string }>();
   const [searchParams] = useSearchParams();
   const dayNumber = Number(params.day);
+  const activityStartDate = useProgressStore((state) => state.startDate);
+  const calendarStartDate = usePlanStore((state) => state.calendarStartDate) ?? activityStartDate;
+  const dateLabel = formatShortDate(addDays(calendarStartDate, dayNumber - 1));
   const planDay = usePlanStore(
     (state) =>
       state.dayOverrides[String(dayNumber)] ??
@@ -124,7 +128,7 @@ export function MaterialPage() {
         to={`/?day=${dayNumber}`}
         className="flex w-fit items-center gap-2 rounded-lg text-sm text-gray-400 hover:text-white"
       >
-        <FaArrowLeft /> Назад к дню {dayNumber}
+        <FaArrowLeft /> Назад к {dateLabel}
       </Link>
 
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -133,7 +137,7 @@ export function MaterialPage() {
             {material.title}
           </Typography>
           <Typography align="start" tone="muted">
-            День {dayNumber}
+            {dateLabel}
             {group ? ` · Карточка «${group.title}»` : ' · Отдельный материал'}
           </Typography>
         </div>

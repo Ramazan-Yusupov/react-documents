@@ -94,7 +94,7 @@ export function AddContentMenu({ day, planDay, onAddWidget }: AddContentMenuProp
                   <legend className="mb-2 text-sm text-gray-300">Где добавить виджет?</legend>
                   <Button onClick={() => addWidget('day')}>Только день {day}</Button>
                   <Button variant="outline" onClick={() => addWidget('all')}>
-                    Во всех днях
+                    Сегодня и до конца года
                   </Button>
                 </fieldset>
               </>

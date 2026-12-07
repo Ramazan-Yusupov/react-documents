@@ -7,6 +7,8 @@ import {
   createId,
   createTask,
   getDay,
+  getEndOfCurrentYearPlanDay,
+  getTodayPlanDay,
   updateAllDays,
   updateOneDay,
 } from './planStore.helpers';
@@ -35,7 +37,10 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
           return null;
         }
       } else if (groupId !== null) {
+        const fromDay = getTodayPlanDay(state);
+        const toDay = getEndOfCurrentYearPlanDay(state);
         const hasLimit = state.template.days.some((templateDay) => {
+          if (templateDay.day < fromDay || templateDay.day > toDay) return false;
           const currentDay = getDay(state, templateDay.day);
           return (
             currentDay?.groups.some((group) => group.id === groupId) &&
@@ -67,7 +72,7 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
                   ? appendContentOrder(currentDay, { type: 'task', id: task.id })
                   : currentDay.contentOrder,
             };
-          }),
+          }, getTodayPlanDay(currentState), getEndOfCurrentYearPlanDay(currentState)),
         );
       } else {
         set((currentState) =>
@@ -100,7 +105,10 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
       const selectedGroup = selectedDay?.groups.find((group) => group.id === groupId);
       if (!selectedGroup) return null;
 
+      const fromDay = getTodayPlanDay(state);
+      const toDay = getEndOfCurrentYearPlanDay(state);
       const hasLimit = state.template.days.some((templateDay) => {
+        if (templateDay.day < fromDay || templateDay.day > toDay) return false;
         const currentDay = getDay(state, templateDay.day);
         return (
           currentDay &&
@@ -124,7 +132,7 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
               ? currentDay.contentOrder
               : appendContentOrder(currentDay, { type: 'group', id: groupId }),
           };
-        }),
+        }, getTodayPlanDay(currentState), getEndOfCurrentYearPlanDay(currentState)),
       );
 
       return originId;
@@ -171,7 +179,7 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
 
       set((currentState) =>
         scope === 'all'
-          ? updateAllDays(currentState, updater)
+          ? updateAllDays(currentState, updater, getTodayPlanDay(currentState), getEndOfCurrentYearPlanDay(currentState))
           : updateOneDay(currentState, day, updater),
       );
     },
@@ -196,7 +204,7 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
 
       set((currentState) =>
         scope === 'all'
-          ? updateAllDays(currentState, updater)
+          ? updateAllDays(currentState, updater, getTodayPlanDay(currentState), getEndOfCurrentYearPlanDay(currentState))
           : updateOneDay(currentState, day, updater),
       );
     },

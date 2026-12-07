@@ -15,9 +15,11 @@ import type {
 } from './planSchema';
 
 import type { TaskInput } from './planStore.types';
+import { diffDays, todayISO } from '@/shared/lib';
 
 export const MAX_TASKS_PER_GROUP = 50;
 export const PLAN_DAYS_COUNT = 30;
+export const CALENDAR_SCHEMA_VERSION = 6;
 
 const STARTER_GROUP_ID = 'starter-morning';
 const STARTER_TASK_ID = 'starter-create-plan';
@@ -266,6 +268,10 @@ export function normalizePlanData(data: unknown, ensureDays = false): UserPlanDa
   return {
     schemaVersion:
       typeof migratedData.schemaVersion === 'number' ? migratedData.schemaVersion : 1,
+    calendarStartDate:
+      typeof migratedData.calendarStartDate === 'string'
+        ? migratedData.calendarStartDate
+        : undefined,
     template: {
       id: typeof rawTemplate.id === 'string' ? rawTemplate.id : basePlan.template.id,
       title:
@@ -321,18 +327,128 @@ export function updateOneDay(
 export function updateAllDays(
   state: UserPlanData,
   updater: (day: PlanDay) => PlanDay,
+  fromDay = 1,
+  toDay = Number.MAX_SAFE_INTEGER,
 ): Partial<UserPlanData> {
   return {
     template: {
       ...state.template,
-      days: state.template.days.map((day) => normalizePlanDay(updater(normalizePlanDay(day)))),
+      days: state.template.days.map((day) =>
+        day.day >= fromDay && day.day <= toDay
+          ? normalizePlanDay(updater(normalizePlanDay(day)))
+          : day,
+      ),
     },
     dayOverrides: Object.fromEntries(
       Object.entries(state.dayOverrides).map(([key, day]) => [
         key,
-        normalizePlanDay(updater(normalizePlanDay(day))),
+        day.day >= fromDay && day.day <= toDay
+          ? normalizePlanDay(updater(normalizePlanDay(day)))
+          : day,
       ]),
     ),
+  };
+}
+
+export function getCalendarStartDate(state: UserPlanData) {
+  return state.calendarStartDate ?? `${todayISO().slice(0, 4)}-01-01`;
+}
+
+export function getTodayPlanDay(state: UserPlanData) {
+  if (!state.calendarStartDate) return 1;
+  return Math.max(1, diffDays(getCalendarStartDate(state), todayISO()) + 1);
+}
+
+export function getEndOfCurrentYearPlanDay(state: UserPlanData) {
+  const today = todayISO();
+  return diffDays(getCalendarStartDate(state), `${today.slice(0, 4)}-12-31`) + 1;
+}
+
+function emptyDay(day: number): PlanDay {
+  return { day, groups: [], tasks: [], widgets: [], contentOrder: [] };
+}
+
+function cloneDay(source: PlanDay, day: number): PlanDay {
+  const taskIds = new Map<string, string>();
+  const tasks = source.tasks.map((task) => {
+    const originId = task.originId ?? task.id;
+    const id = `${originId}-day-${day}`;
+    taskIds.set(task.id, id);
+    return { ...task, id, originId };
+  });
+  const widgetIds = new Map<string, string>();
+  const widgets = source.widgets.map((widget) => {
+    const seriesId = getWidgetSeriesId(widget);
+    const id = `${seriesId}-day-${day}`;
+    widgetIds.set(widget.id, id);
+    return { ...widget, id, seriesId };
+  });
+  const contentOrder = (source.contentOrder ?? []).map((item) => {
+    if (item.type === 'task') return { ...item, id: taskIds.get(item.id) ?? item.id };
+    if (item.type === 'widget') return { ...item, id: widgetIds.get(item.id) ?? item.id };
+    return item;
+  });
+  return normalizePlanDay({ ...source, day, tasks, widgets, contentOrder });
+}
+
+function endOfYear(date: string) {
+  return `${date.slice(0, 4)}-12-31`;
+}
+
+/** Привязывает старые порядковые дни к датам и продлевает календарь до конца года. */
+export function ensureCalendarPlan(state: UserPlanData, activityStartDate: string): UserPlanData {
+  const calendarStartDate =
+    state.calendarStartDate ?? `${activityStartDate.slice(0, 4)}-01-01`;
+  const offset = state.calendarStartDate ? 0 : diffDays(calendarStartDate, activityStartDate);
+  const templateDays = new Map<number, PlanDay>();
+
+  for (const source of state.template.days) {
+    const day = source.day + offset;
+    templateDays.set(day, {
+      ...source,
+      day,
+      tasks: source.tasks.map((task) => ({
+        ...task,
+        createdAt: task.createdAt ?? activityStartDate,
+      })),
+    });
+  }
+
+  const migratedOverrides: Record<string, PlanDay> = {};
+  for (const source of Object.values(state.dayOverrides)) {
+    const day = source.day + offset;
+    migratedOverrides[String(day)] = {
+      ...source,
+      day,
+      tasks: source.tasks.map((task) => ({
+        ...task,
+        createdAt: task.createdAt ?? activityStartDate,
+      })),
+    };
+  }
+
+  const requiredLastDay = diffDays(calendarStartDate, endOfYear(todayISO())) + 1;
+  const existingLastDay = Math.max(0, ...templateDays.keys());
+  const lastDay = Math.max(requiredLastDay, existingLastDay);
+  const blueprint = templateDays.get(existingLastDay);
+
+  for (let day = 1; day <= lastDay; day += 1) {
+    if (templateDays.has(day)) continue;
+    templateDays.set(
+      day,
+      blueprint && day > existingLastDay ? cloneDay(blueprint, day) : emptyDay(day),
+    );
+  }
+
+  return {
+    ...state,
+    schemaVersion: CALENDAR_SCHEMA_VERSION,
+    calendarStartDate,
+    template: {
+      ...state.template,
+      days: [...templateDays.values()].sort((first, second) => first.day - second.day),
+    },
+    dayOverrides: migratedOverrides,
   };
 }
 
@@ -356,6 +472,7 @@ export function createTask(
     required: input.required ?? true,
     groupId,
     files: input.files ?? [],
+    createdAt: todayISO(),
     ...(input.scheduledTime ? { scheduledTime: input.scheduledTime } : {}),
   };
 }

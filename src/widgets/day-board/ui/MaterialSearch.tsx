@@ -3,8 +3,10 @@ import { FaFile, FaFolderOpen, FaMagnifyingGlass, FaNoteSticky, FaXmark } from '
 import { Link } from 'react-router-dom';
 
 import { usePlanStore } from '@/entities/plan';
+import { useProgressStore } from '@/entities/progress';
 import { revealSuperadminNavigation } from '@/features/admin';
 import { PAGES } from '@/shared/config';
+import { addDays, formatShortDate } from '@/shared/lib';
 import { IconButton, Input, toast } from '@/shared/ui';
 
 interface MaterialSearchProps {
@@ -24,6 +26,8 @@ export function MaterialSearch({
 }: MaterialSearchProps) {
   const template = usePlanStore((state) => state.template);
   const dayOverrides = usePlanStore((state) => state.dayOverrides);
+  const activityStartDate = useProgressStore((state) => state.startDate);
+  const calendarStartDate = usePlanStore((state) => state.calendarStartDate) ?? activityStartDate;
   const normalizedQuery = query.trim().toLocaleLowerCase('ru-RU');
 
   const revealAdmin = () => {
@@ -128,7 +132,7 @@ export function MaterialSearch({
                       onClick={onClose}
                       icon={<FaFolderOpen />}
                       title={result.group.title}
-                      day={result.day}
+                      date={formatShortDate(addDays(calendarStartDate, result.day - 1))}
                       label="Карточка"
                     />
                   );
@@ -142,7 +146,7 @@ export function MaterialSearch({
                       onClick={onClose}
                       icon={<FaNoteSticky />}
                       title={result.widget.type === 'day-notes' ? 'Заметка дня' : 'Цель дня'}
-                      day={result.day}
+                      date={formatShortDate(addDays(calendarStartDate, result.day - 1))}
                       label={result.text}
                     />
                   );
@@ -161,7 +165,9 @@ export function MaterialSearch({
                       >
                         {result.material.title}
                       </Link>
-                      <span className="shrink-0 text-xs text-blue-300">День {result.day}</span>
+                      <span className="shrink-0 text-xs text-blue-300">
+                        {formatShortDate(addDays(calendarStartDate, result.day - 1))}
+                      </span>
                     </div>
                     <p className="mt-1 truncate text-xs text-gray-500">
                       {result.groupTitle ? `Карточка «${result.groupTitle}»` : 'Отдельный материал'}
@@ -218,14 +224,14 @@ function SearchLink({
   onClick,
   icon,
   title,
-  day,
+  date,
   label,
 }: {
   to: string;
   onClick: () => void;
   icon: ReactNode;
   title: string;
-  day: number;
+  date: string;
   label: string;
 }) {
   return (
@@ -239,7 +245,7 @@ function SearchLink({
           {icon}
           {title}
         </span>
-        <span className="shrink-0 text-xs text-blue-300">День {day}</span>
+        <span className="shrink-0 text-xs text-blue-300">{date}</span>
       </div>
       <p className="mt-1 line-clamp-2 text-xs text-gray-500">{label}</p>
     </Link>

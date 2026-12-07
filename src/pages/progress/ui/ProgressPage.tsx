@@ -4,16 +4,24 @@ import { usePlanStore } from '@/entities/plan';
 import { isDayComplete, isTaskComplete, requiredProgress, useProgressStore } from '@/entities/progress';
 import { useSelectedDay } from '@/features/select-day';
 import { Badge, Card, Progress, Typography } from '@/shared/ui';
+import { addDays, diffDays, formatShortDate, todayISO } from '@/shared/lib';
 
 export function ProgressPage() {
   const { day, setDay } = useSelectedDay();
   const template = usePlanStore((state) => state.template);
   const dayOverrides = usePlanStore((state) => state.dayOverrides);
+  const activityStartDate = useProgressStore((state) => state.startDate);
+  const calendarStartDate = usePlanStore((state) => state.calendarStartDate) ?? activityStartDate;
   const completed = useProgressStore((state) => state.completed);
 
-  const days = useMemo(
+  const allDays = useMemo(
     () => template.days.map((item) => dayOverrides[String(item.day)] ?? item),
     [template.days, dayOverrides],
+  );
+  const activityStartDay = Math.max(1, diffDays(calendarStartDate, activityStartDate) + 1);
+  const currentDay = Math.min(template.days.length, diffDays(calendarStartDate, todayISO()) + 1);
+  const days = allDays.filter(
+    (item) => item.day >= activityStartDay && item.day <= currentDay,
   );
   const snapshot = useMemo(() => ({ completed, quantities: {}, microBreaks: {} }), [completed]);
   const materials = days.flatMap((item) => item.tasks);
@@ -21,7 +29,7 @@ export function ProgressPage() {
   const cards = days.reduce((sum, item) => sum + item.groups.length, 0);
   const activeDays = days.filter((item) => item.tasks.length > 0);
   const fullyCheckedDays = activeDays.filter((item) => isDayComplete(item, snapshot)).length;
-  const selectedDay = days.find((item) => item.day === day);
+  const selectedDay = allDays.find((item) => item.day === day);
   const selected = selectedDay ? requiredProgress(selectedDay, snapshot) : { done: 0, total: 0 };
 
   return (
@@ -46,7 +54,7 @@ export function ProgressPage() {
         </Card>
       </section>
 
-      <Card title={`День ${day}`} headerRight={
+      <Card title={formatShortDate(addDays(calendarStartDate, day - 1))} headerRight={
         <Badge color={selected.done === selected.total && selected.total > 0 ? 'green' : 'gray'}
           text={selected.done === selected.total && selected.total > 0 ? 'Проверено' : 'В процессе'} />
       }>
@@ -64,9 +72,9 @@ export function ProgressPage() {
             const done = progress.total > 0 && progress.done === progress.total;
             return (
               <button key={item.day} type="button" onClick={() => setDay(item.day)}
-                aria-label={`День ${item.day}: проверено ${progress.done} из ${progress.total}`}
+                aria-label={`${formatShortDate(addDays(calendarStartDate, item.day - 1))}: проверено ${progress.done} из ${progress.total}`}
                 className={`rounded-lg border px-2 py-2 text-sm transition ${item.day === day ? 'border-blue-400' : 'border-white/10'} ${done ? 'bg-green-500/15 text-green-300' : 'bg-white/5 text-gray-300'}`}>
-                {item.day}
+                {formatShortDate(addDays(calendarStartDate, item.day - 1)).slice(0, 5)}
               </button>
             );
           })}

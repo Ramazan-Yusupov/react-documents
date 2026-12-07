@@ -8,6 +8,7 @@ export {
   addMinutesToTime,
   diffDays,
   formatDayMonth,
+  formatShortDate,
   getIsoWeekday,
   parseISODate,
   todayISO,

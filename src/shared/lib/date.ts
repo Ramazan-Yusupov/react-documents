@@ -37,6 +37,11 @@ export function formatDayMonth(iso: string): string {
   return `${day}.${month}`;
 }
 
+export function formatShortDate(iso: string): string {
+  const [year = '', month = '', day = ''] = iso.split('-');
+  return `${day}.${month}.${year.slice(-2)}`;
+}
+
 export const WEEKDAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'] as const;
 
 export function weekdayShort(isoWeekday: number): string {

@@ -13,6 +13,7 @@ interface TaskRowProps {
 
 export function TaskRow({ task, day, checked, onToggle }: TaskRowProps) {
   const files = task.files ?? [];
+  const createdDate = formatCreatedDate(task.createdAt);
 
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -28,10 +29,17 @@ export function TaskRow({ task, day, checked, onToggle }: TaskRowProps) {
         <span className="flex items-center gap-1 text-xs text-gray-500">
           <FaPaperclip size={10} />
           {files.length ? `${files.length} файл${fileSuffix(files.length)}` : 'Файлы не прикреплены'}
+          {createdDate && <span>· {createdDate}</span>}
         </span>
       </Link>
     </div>
   );
+}
+
+function formatCreatedDate(value?: string) {
+  const [year, month, day] = value?.slice(0, 10).split('-') ?? [];
+  if (!year || !month || !day) return '';
+  return `${day}.${month}.${year.slice(-2)}`;
 }
 
 function fileSuffix(count: number) {

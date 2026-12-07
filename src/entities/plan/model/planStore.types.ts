@@ -19,8 +19,7 @@ export type TaskUpdate = Partial<
 export type WidgetUpdate = Partial<Pick<PlanWidget, 'enabled' | 'goal'>>;
 
 export interface PlanActions {
-  addDay: () => void;
-  removeLastDay: () => void;
+  ensureCalendar: (activityStartDate: string) => void;
   updatePlanInfo: (title: string, description: string) => void;
 
   addGroup: (day: number, title: string, scope: EditScope, checklist?: boolean, taskTitles?: string[]) => string;

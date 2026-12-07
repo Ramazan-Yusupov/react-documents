@@ -2,7 +2,7 @@
 
 import { createInitialProgress, useProgressStore } from '@/entities/progress';
 import { usePlanStore } from '@/entities/plan';
-import { todayISO } from '@/shared/lib';
+import { formatShortDate, todayISO } from '@/shared/lib';
 import { restore, snapshot, validateBackup } from '@/features/backup';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -28,7 +28,15 @@ afterEach(cleanup);
 describe('страница материалов', () => {
   it('показывает первый день и стартовый материал', () => {
     renderDay1();
-    expect(screen.getByText('День 1 из 30')).toBeTruthy();
+    expect(
+      screen.getByText(
+        new Intl.DateTimeFormat('ru-RU', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        }).format(new Date(`${todayISO()}T12:00:00`)),
+      ),
+    ).toBeTruthy();
     expect(screen.getAllByText('Первый материал').length).toBeGreaterThan(0);
     expect(screen.getByText('Проверено материалов')).toBeTruthy();
   });
@@ -75,6 +83,7 @@ describe('страница материалов', () => {
     expect(screen.queryByRole('button', { name: 'Во всех днях' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Создать материал' }));
     expect(screen.getAllByText('Документы по участку №12').length).toBeGreaterThan(0);
+    expect(screen.getByText(`· ${formatShortDate(todayISO())}`)).toBeTruthy();
     expect(screen.queryByText(/XP/)).toBeNull();
   });
 

@@ -4,6 +4,8 @@ import {
   appendContentOrder,
   createId,
   getDay,
+  getEndOfCurrentYearPlanDay,
+  getTodayPlanDay,
   getWidgetSeriesId,
   updateAllDays,
   updateOneDay,
@@ -54,7 +56,7 @@ export function createPlanWidgetActions(set: PlanSetState, get: PlanGetState) {
             widgets: [...(currentDay.widgets ?? []), widget],
             contentOrder: appendContentOrder(currentDay, { type: 'widget', id: widget.id }),
           };
-        }),
+        }, getTodayPlanDay(state), getEndOfCurrentYearPlanDay(state)),
       );
 
       return seriesId;
@@ -79,7 +81,9 @@ export function createPlanWidgetActions(set: PlanSetState, get: PlanGetState) {
       });
 
       set((state) =>
-        scope === 'all' ? updateAllDays(state, updater) : updateOneDay(state, day, updater),
+        scope === 'all'
+          ? updateAllDays(state, updater, getTodayPlanDay(state), getEndOfCurrentYearPlanDay(state))
+          : updateOneDay(state, day, updater),
       );
     },
 
@@ -121,7 +125,9 @@ export function createPlanWidgetActions(set: PlanSetState, get: PlanGetState) {
       };
 
       set((state) =>
-        scope === 'all' ? updateAllDays(state, updater) : updateOneDay(state, day, updater),
+        scope === 'all'
+          ? updateAllDays(state, updater, getTodayPlanDay(state), getEndOfCurrentYearPlanDay(state))
+          : updateOneDay(state, day, updater),
       );
     },
   };

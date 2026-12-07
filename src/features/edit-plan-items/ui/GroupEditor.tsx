@@ -140,7 +140,7 @@ export function GroupEditor({
               disabled={!title.trim()}
               onClick={() => handleAdd('all')}
             >
-              Во всех днях
+              Сегодня и до конца года
             </Button>
 
             <Button variant="ghost" fullWidth onClick={close}>
@@ -204,7 +204,7 @@ export function GroupEditor({
             disabled={!title.trim()}
             onClick={() => handleUpdate('all')}
           >
-            Во всех днях
+            Сегодня и до конца года
           </Button>
 
           <Button variant="ghost" fullWidth onClick={close}>
@@ -224,7 +224,7 @@ export function GroupEditor({
           </Button>
 
           <Button variant="dangerOutline" fullWidth onClick={() => handleDelete('all')}>
-            Во всех днях
+            Сегодня и до конца года
           </Button>
 
           <Button variant="ghost" fullWidth onClick={close}>

@@ -89,14 +89,14 @@ export function validateBackup(value: unknown): value is BackupData {
 }
 
 export function snapshot() {
-  const { schemaVersion, template, dayOverrides } = usePlanStore.getState();
+  const { schemaVersion, calendarStartDate, template, dayOverrides } = usePlanStore.getState();
   const progressState = useProgressStore.getState();
   const settingsState = useSettingsStore.getState();
   const microBreakState = useMicroBreakStore.getState();
 
   return {
     version: 2 as const,
-    plan: { schemaVersion, template, dayOverrides },
+    plan: { schemaVersion, calendarStartDate, template, dayOverrides },
     exportedAt: new Date().toISOString(),
     progress: {
       startDate: progressState.startDate,

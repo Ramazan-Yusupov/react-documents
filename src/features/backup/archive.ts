@@ -167,6 +167,7 @@ function mergeBackup(
     exportedAt: new Date().toISOString(),
     plan: {
       schemaVersion: Math.max(current.plan.schemaVersion, imported.plan.schemaVersion),
+      calendarStartDate: current.plan.calendarStartDate ?? imported.plan.calendarStartDate,
       template: {
         ...current.plan.template,
         days: [...currentDays.values()].sort((left, right) => left.day - right.day),

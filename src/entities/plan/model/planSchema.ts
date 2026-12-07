@@ -26,6 +26,7 @@ export const planTaskSchema = z.object({
   scheduledTime: z.string().optional(),
   target: z.number().int().positive().optional(),
   files: z.array(materialFileSchema).max(50).default([]),
+  createdAt: z.string().optional(),
 });
 
 /** Типы доступных пользовательских виджетов. */
@@ -79,6 +80,7 @@ export const planTemplateSchema = z.object({
 
 export const userPlanSchema = z.object({
   schemaVersion: z.number(),
+  calendarStartDate: z.string().optional(),
   template: planTemplateSchema,
   dayOverrides: z.record(z.string(), planDaySchema),
 });

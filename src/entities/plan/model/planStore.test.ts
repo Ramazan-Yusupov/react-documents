@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createInitialPlan, normalizePlanData, usePlanStore } from './planStore';
+import { diffDays, todayISO } from '@/shared/lib';
 
 afterEach(() => {
   usePlanStore.getState().reset();
@@ -318,5 +319,41 @@ describe('модель пользовательского плана', () => {
 
     expect(state.template.days.every((day) => day.widgets.length === 0)).toBe(true);
     expect(Object.keys(state.dayOverrides)).toHaveLength(0);
+  });
+
+  it('привязывает существующие дни к реальному календарю без потери материалов', () => {
+    const today = todayISO();
+    const yearStart = `${today.slice(0, 4)}-01-01`;
+    const currentDay = diffDays(yearStart, today) + 1;
+
+    usePlanStore.getState().ensureCalendar(today);
+    const state = usePlanStore.getState();
+
+    expect(state.calendarStartDate).toBe(yearStart);
+    expect(state.template.days[currentDay - 1]?.tasks[0]?.title).toBe('Первый материал');
+    expect(state.template.days[currentDay - 1]?.tasks[0]?.createdAt).toBe(today);
+    if (currentDay > 1) expect(state.template.days[currentDay - 2]?.tasks).toHaveLength(0);
+    expect(state.template.days.at(-1)?.day).toBeGreaterThanOrEqual(
+      diffDays(yearStart, `${today.slice(0, 4)}-12-31`) + 1,
+    );
+  });
+
+  it('массовое создание не изменяет прошлые календарные даты', () => {
+    const today = todayISO();
+    const yearStart = `${today.slice(0, 4)}-01-01`;
+    const currentDay = diffDays(yearStart, today) + 1;
+    usePlanStore.getState().ensureCalendar(today);
+
+    usePlanStore.getState().addGroup(currentDay, 'Будущая карточка', 'all');
+    const state = usePlanStore.getState();
+    const previousDay = state.template.days[currentDay - 2];
+    const todayPlan = state.template.days[currentDay - 1];
+    const lastDay = state.template.days.at(-1);
+
+    if (previousDay) {
+      expect(previousDay.groups.some((group) => group.title === 'Будущая карточка')).toBe(false);
+    }
+    expect(todayPlan?.groups.some((group) => group.title === 'Будущая карточка')).toBe(true);
+    expect(lastDay?.groups.some((group) => group.title === 'Будущая карточка')).toBe(true);
   });
 });
