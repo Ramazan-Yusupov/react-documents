@@ -101,6 +101,32 @@ describe('страница материалов', () => {
     expect(screen.getByText('Важная запись', { selector: 'p' })).toBeTruthy();
   });
 
+  it('находит материал с цифровым названием вместе с календарной датой', () => {
+    const template = usePlanStore.getState().template;
+    usePlanStore.setState({
+      template: {
+        ...template,
+        days: template.days.map((day, index) =>
+          index === 0
+            ? {
+                ...day,
+                tasks: day.tasks.map((task, taskIndex) =>
+                  taskIndex === 0 ? { ...task, title: '6' } : task,
+                ),
+              }
+            : day,
+        ),
+      },
+    });
+
+    renderDay1();
+    const search = screen.getByRole('textbox', { name: 'Поиск по всем дням' });
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: '6' } });
+
+    expect(screen.getByRole('link', { name: '6' })).toBeTruthy();
+  });
+
   it('позволяет свернуть карточку после временного раскрытия из поиска', () => {
     const firstDay = usePlanStore.getState().template.days[0]!;
     const group = firstDay.groups[0]!;

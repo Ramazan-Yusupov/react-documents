@@ -87,7 +87,7 @@ export function GroupContentItem({ day, group, tasks, highlightTarget }: GroupCo
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
-          {group.checklist && <ChecklistCount tasks={tasks} />}
+          <ChecklistCount tasks={tasks} />
           <GroupEditor day={day} group={group} />
         </div>
       </div>

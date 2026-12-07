@@ -1,13 +1,28 @@
 import { useMemo, type ReactNode } from 'react';
-import { FaFile, FaFolderOpen, FaMagnifyingGlass, FaNoteSticky, FaXmark } from 'react-icons/fa6';
+import {
+  FaCalendarDay,
+  FaFile,
+  FaFolderOpen,
+  FaMagnifyingGlass,
+  FaNoteSticky,
+  FaXmark,
+} from 'react-icons/fa6';
 import { Link } from 'react-router-dom';
 
-import { usePlanStore } from '@/entities/plan';
+import {
+  usePlanStore,
+  type MaterialFile,
+  type PlanDay,
+  type PlanGroup,
+  type PlanTask,
+  type PlanWidget,
+} from '@/entities/plan';
 import { useProgressStore } from '@/entities/progress';
 import { revealSuperadminNavigation } from '@/features/admin';
 import { PAGES } from '@/shared/config';
-import { addDays, formatShortDate } from '@/shared/lib';
+import { addDays, formatShortDate, parseISODate } from '@/shared/lib';
 import { IconButton, Input, toast } from '@/shared/ui';
+import { createDateMatcher } from '../model/dateSearch';
 
 interface MaterialSearchProps {
   active: boolean;
@@ -16,6 +31,19 @@ interface MaterialSearchProps {
   onQueryChange: (query: string) => void;
   onClose: () => void;
 }
+
+type SearchResult =
+  | { type: 'day'; day: number; date: string; planDay: PlanDay }
+  | { type: 'group'; day: number; group: PlanGroup }
+  | {
+      type: 'material';
+      day: number;
+      material: PlanTask;
+      groupTitle?: string;
+      titleMatches: boolean;
+      matchingFiles: MaterialFile[];
+    }
+  | { type: 'widget'; day: number; widget: PlanWidget; text: string };
 
 export function MaterialSearch({
   active,
@@ -29,6 +57,7 @@ export function MaterialSearch({
   const activityStartDate = useProgressStore((state) => state.startDate);
   const calendarStartDate = usePlanStore((state) => state.calendarStartDate) ?? activityStartDate;
   const normalizedQuery = query.trim().toLocaleLowerCase('ru-RU');
+  const dateMatcher = useMemo(() => createDateMatcher(normalizedQuery), [normalizedQuery]);
 
   const revealAdmin = () => {
     const possibleCode = query.trim();
@@ -44,10 +73,10 @@ export function MaterialSearch({
       .catch(() => undefined);
   };
 
-  const results = useMemo(() => {
+  const results = useMemo<SearchResult[]>(() => {
     if (!normalizedQuery) return [];
 
-    return template.days.flatMap((templateDay) => {
+    const contentResults = template.days.flatMap<SearchResult>((templateDay) => {
       const day = dayOverrides[String(templateDay.day)] ?? templateDay;
       const groupResults = day.groups
         .filter((group) => group.title.toLocaleLowerCase('ru-RU').includes(normalizedQuery))
@@ -82,14 +111,26 @@ export function MaterialSearch({
 
       return [...groupResults, ...materialResults, ...widgetResults];
     });
-  }, [dayOverrides, normalizedQuery, template.days]);
+
+    const dateResults = dateMatcher
+      ? template.days.flatMap<SearchResult>((templateDay) => {
+          const day = dayOverrides[String(templateDay.day)] ?? templateDay;
+          const date = addDays(calendarStartDate, day.day - 1);
+          return dateMatcher(date)
+            ? [{ type: 'day' as const, day: day.day, date, planDay: day }]
+            : [];
+        })
+      : [];
+
+    return [...contentResults, ...dateResults];
+  }, [calendarStartDate, dateMatcher, dayOverrides, normalizedQuery, template.days]);
 
   return (
     <>
       <div className="flex items-center gap-2">
         <Input
           aria-label="Поиск по всем дням"
-          placeholder="Поиск карточек, материалов, заметок и файлов..."
+          placeholder="Поиск карточек, материалов, заметок, файлов и дат..."
           value={query}
           onFocus={onActivate}
           onChange={(event) => onQueryChange(event.target.value)}
@@ -124,6 +165,25 @@ export function MaterialSearch({
             <div className="space-y-2">
               <p className="text-xs text-gray-500">Найдено результатов: {results.length}</p>
               {results.map((result) => {
+                if (result.type === 'day') {
+                  const notesCount = result.planDay.widgets.filter(
+                    (widget) => widget.type === 'day-notes' && widget.notes.trim(),
+                  ).length;
+                  return (
+                    <SearchLink
+                      key={`day-${result.day}`}
+                      to={`/?day=${result.day}`}
+                      onClick={onClose}
+                      icon={<FaCalendarDay />}
+                      title={formatShortDate(result.date)}
+                      date={new Intl.DateTimeFormat('ru-RU', { weekday: 'short' }).format(
+                        parseISODate(result.date),
+                      )}
+                      label={`Карточек: ${result.planDay.groups.length} · материалов: ${result.planDay.tasks.length} · заметок: ${notesCount}`}
+                    />
+                  );
+                }
+
                 if (result.type === 'group') {
                   return (
                     <SearchLink

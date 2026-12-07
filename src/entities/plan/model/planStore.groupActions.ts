@@ -4,11 +4,11 @@ import { appendContentOrder, createId, createTask, getEndOfCurrentYearPlanDay, g
 
 export function createPlanGroupActions(set: PlanSetState, _get: PlanGetState) {
   return {
-    addGroup: (day: number, title: string, scope: EditScope, checklist?: boolean, taskTitles: string[] = []): string => {
+    addGroup: (day: number, title: string, scope: EditScope, taskTitles: string[] = []): string => {
       const normalizedTitle = title.trim();
       if (!normalizedTitle || taskTitles.length > MAX_TASKS_PER_GROUP || taskTitles.some(t => !t.trim() || t.trim().length > 100)) return '';
 
-      const group: PlanGroup = { id: createId(), title: normalizedTitle, checklist };
+      const group: PlanGroup = { id: createId(), title: normalizedTitle, checklist: true };
       const items = taskTitles.map(title => ({ originId: createId(), title }));
       const updater = (currentDay: PlanDay): PlanDay => ({
         ...currentDay,
@@ -26,16 +26,14 @@ export function createPlanGroupActions(set: PlanSetState, _get: PlanGetState) {
       return group.id;
     },
 
-    updateGroup: (day: number, groupId: string, title: string, scope: EditScope, checklist?: boolean) => {
+    updateGroup: (day: number, groupId: string, title: string, scope: EditScope) => {
       const normalizedTitle = title.trim();
       if (!normalizedTitle) return;
 
       const updater = (currentDay: PlanDay): PlanDay => ({
         ...currentDay,
         groups: currentDay.groups.map((group) =>
-          group.id === groupId
-            ? { ...group, title: normalizedTitle, checklist: checklist ?? group.checklist }
-            : group,
+          group.id === groupId ? { ...group, title: normalizedTitle, checklist: true } : group,
         ),
       });
 

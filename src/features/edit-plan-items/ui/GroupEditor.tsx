@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { usePlanStore } from '@/entities/plan';
 import type { EditScope, PlanGroup } from '@/entities/plan';
-import { Button, Checkbox, IconButton, Input, Modal, toast } from '@/shared/ui';
+import { Button, IconButton, Input, Modal, toast } from '@/shared/ui';
 import { FaPen, FaPlus, FaTrash } from 'react-icons/fa6';
 import { CreationPreview } from './CreationPreview';
 import { deleteMaterialFiles } from '@/features/material-files';
@@ -31,30 +31,23 @@ export function GroupEditor({
 
   const [mode, setMode] = useState<EditorMode>(null);
   const [title, setTitle] = useState(group?.title ?? '');
-  const [checklist, setChecklist] = useState(group?.checklist ?? false);
   const [itemsText, setItemsText] = useState('');
   const titleField = (
     <Input label="Название карточки" placeholder="Например, Учёба" value={title}
       onChange={event => setTitle(event.target.value)} autoFocus={!onFinishCreation} maxLength={40} />
   );
-  const checklistField = (
-    <Checkbox label="Счётчик проверки" description="Показывать число проверенных материалов в карточке"
-      checked={checklist} onChange={event => setChecklist(event.target.checked)} />
-  );
-
   const isAddOpen = open ?? mode === 'add';
 
   const close = () => {
     setMode(null);
     setTitle(group?.title ?? '');
-    setChecklist(group?.checklist ?? false);
     onOpenChange?.(false);
   };
 
   const handleAdd = (scope: EditScope) => {
     if (!title.trim()) return;
 
-    addGroup(day, title, scope, checklist);
+    addGroup(day, title, scope);
     setTitle('');
     close();
   };
@@ -62,7 +55,7 @@ export function GroupEditor({
   const handleUpdate = (scope: EditScope) => {
     if (!group || !title.trim()) return;
 
-    updateGroup(day, group.id, title, scope, checklist === Boolean(group.checklist) ? undefined : checklist);
+    updateGroup(day, group.id, title, scope);
     close();
   };
 
@@ -91,7 +84,6 @@ export function GroupEditor({
     return (
       <>
         {titleField}
-        {checklistField}
         <label className="grid gap-2 text-sm">
           Материалы карточки (по одному на строку)
           <textarea rows={4} className="rounded-xl border border-white/15 bg-transparent p-3"
@@ -99,8 +91,8 @@ export function GroupEditor({
         </label>
         {invalid && <p role="alert">До 50 материалов, до 100 символов в названии каждого.</p>}
         <CreationPreview day={day} disabled={!title.trim() || invalid} onCancel={onFinishCreation}
-          onAdd={() => { if (addGroup(day, title, 'day', checklist, items)) onFinishCreation(); }}>
-          <p>{title.trim() || 'Новая карточка'} {checklist && `· 0/${items.length}`}</p>
+          onAdd={() => { if (addGroup(day, title, 'day', items)) onFinishCreation(); }}>
+          <p>{title.trim() || 'Новая карточка'} · 0/{items.length}</p>
           {!!items.length && <ul className="list-inside list-disc text-sm text-gray-400">
             {items.map((item, index) => <li key={index}>{item}</li>)}
           </ul>}
@@ -121,7 +113,6 @@ export function GroupEditor({
         <Modal open={isAddOpen} onClose={close} title="Новая карточка" size="md">
           {titleField}
 
-          {checklistField}
           <p className="text-sm text-gray-400">Выбери, где будет отображаться карточка.</p>
 
           <div className="flex flex-col gap-2">
@@ -162,7 +153,6 @@ export function GroupEditor({
           icon={<FaPen />}
           onClick={() => {
             setTitle(group.title);
-            setChecklist(group.checklist ?? false);
             setMode('edit');
           }}
         />
@@ -185,7 +175,6 @@ export function GroupEditor({
           autoFocus
         />
 
-        {checklistField}
         <p className="text-sm text-gray-400">Где применить изменения?</p>
 
         <div className="flex flex-col gap-2">

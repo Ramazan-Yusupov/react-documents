@@ -22,8 +22,8 @@ export interface PlanActions {
   ensureCalendar: (activityStartDate: string) => void;
   updatePlanInfo: (title: string, description: string) => void;
 
-  addGroup: (day: number, title: string, scope: EditScope, checklist?: boolean, taskTitles?: string[]) => string;
-  updateGroup: (day: number, groupId: string, title: string, scope: EditScope, checklist?: boolean) => void;
+  addGroup: (day: number, title: string, scope: EditScope, taskTitles?: string[]) => string;
+  updateGroup: (day: number, groupId: string, title: string, scope: EditScope) => void;
   deleteGroup: (day: number, groupId: string, scope: EditScope) => void;
 
   addTask: (day: number, groupId: string | null, input: TaskInput, scope: EditScope) => string | null;
