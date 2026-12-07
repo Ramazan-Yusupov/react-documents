@@ -101,6 +101,34 @@ describe('страница материалов', () => {
     expect(screen.getByText('Важная запись', { selector: 'p' })).toBeTruthy();
   });
 
+  it('показывает пустое состояние для дня без содержимого', () => {
+    const template = usePlanStore.getState().template;
+    usePlanStore.setState({
+      template: {
+        ...template,
+        days: template.days.map((day, index) =>
+          index === 0
+            ? { ...day, groups: [], tasks: [], widgets: [], contentOrder: [] }
+            : day,
+        ),
+      },
+    });
+
+    renderDay1();
+    expect(screen.getByText('Пусто')).toBeTruthy();
+    expect(screen.getByText('В этом дне пока нет карточек, материалов и виджетов.')).toBeTruthy();
+  });
+
+  it('позволяет свернуть и развернуть виджет', () => {
+    usePlanStore.getState().addWidget(1, 'day-notes', 'day');
+    renderDay1();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Свернуть виджет Заметки дня' }));
+    expect(screen.queryByText(/Пока нет заметок/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Развернуть виджет Заметки дня' }));
+    expect(screen.getByText(/Пока нет заметок/)).toBeTruthy();
+  });
+
   it('находит материал с цифровым названием вместе с календарной датой', () => {
     const template = usePlanStore.getState().template;
     usePlanStore.setState({

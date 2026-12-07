@@ -1,24 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import type { PlanWidget } from '@/entities/plan';
 import { planWidgetTitles, usePlanStore } from '@/entities/plan';
 
 import { Button, Card, IconButton, Modal, Typography } from '@/shared/ui';
-import { FaPen, FaTrash } from 'react-icons/fa6';
+import { FaChevronDown, FaChevronUp, FaPen, FaTrash } from 'react-icons/fa6';
 import { DayGoalWidget } from './DayGoalWidget';
+import { isGroupCollapsed, useCollapsedGroups } from '../model/useCollapsedGroups';
 
 interface PlanWidgetItemProps {
   day: number;
   widget: PlanWidget;
+  highlighted?: boolean;
 }
 
-export function PlanWidgetItem({ day, widget }: PlanWidgetItemProps) {
+export function PlanWidgetItem({ day, widget, highlighted = false }: PlanWidgetItemProps) {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isNotesEditorOpen, setIsNotesEditorOpen] = useState(false);
   const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
   const notesDraft = draft?.base === widget.notes ? draft.text : widget.notes;
   const pendingSave = useRef<(() => void) | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const collapsedItems = useCollapsedGroups((state) => state.collapsed);
+  const toggleCollapsed = useCollapsedGroups((state) => state.toggle);
+  const setCollapsed = useCollapsedGroups((state) => state.setCollapsed);
+  const storedCollapsed = isGroupCollapsed(collapsedItems, day, widget.id);
+  const collapsed = storedCollapsed && !highlighted;
 
   const deleteWidget = usePlanStore((state) => state.deleteWidget);
   const updateWidgetNotes = usePlanStore((state) => state.updateWidgetNotes);
@@ -68,20 +77,51 @@ export function PlanWidgetItem({ day, widget }: PlanWidgetItemProps) {
   };
 
   const openDelete = () => setIsDeleteOpen(true);
+  const handleCollapseToggle = () => {
+    if (highlighted) {
+      setCollapsed(day, widget.id, true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('highlight');
+      setSearchParams(nextParams, { replace: true });
+      return;
+    }
+    toggleCollapsed(day, widget.id);
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {widget.type === 'day-goal' && <DayGoalWidget day={day} widget={widget} onDeleteClick={openDelete} />}
+      {widget.type === 'day-goal' && (
+        <DayGoalWidget
+          day={day}
+          widget={widget}
+          onDeleteClick={openDelete}
+          collapsed={collapsed}
+          onCollapseToggle={handleCollapseToggle}
+        />
+      )}
       {widget.type === 'day-notes' && (
         <Card classNameMain="border-2 border-dotted border-amber-600 rounded-2xl p-4 pl-10">
           <div className="flex items-center justify-between gap-3">
-            <Typography
-              as="h6"
-              align="start"
-              tone="accent"
-              text={title}
-              className="min-w-0 truncate"
-            />
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50"
+              aria-expanded={!collapsed}
+              aria-label={`${collapsed ? 'Развернуть' : 'Свернуть'} виджет ${title}`}
+              onClick={handleCollapseToggle}
+            >
+              {collapsed ? (
+                <FaChevronDown className="shrink-0 text-slate-500" size={12} />
+              ) : (
+                <FaChevronUp className="shrink-0 text-slate-500" size={12} />
+              )}
+              <Typography
+                as="h6"
+                align="start"
+                tone="accent"
+                text={title}
+                className="min-w-0 truncate"
+              />
+            </button>
 
             <div className="flex shrink-0 items-center gap-2">
               <IconButton
@@ -102,7 +142,7 @@ export function PlanWidgetItem({ day, widget }: PlanWidgetItemProps) {
             </div>
           </div>
 
-          <div className="mt-3">
+          {!collapsed && <div className="mt-3">
             {widget.notes.trim() ? (
               <p className="whitespace-pre-wrap wrap-anywhere text-sm text-slate-300">
                 {widget.notes}
@@ -112,7 +152,7 @@ export function PlanWidgetItem({ day, widget }: PlanWidgetItemProps) {
                 Пока нет заметок. Нажми «Редактировать», чтобы добавить текст.
               </Typography>
             )}
-          </div>
+          </div>}
         </Card>
       )}
 

@@ -37,6 +37,8 @@ export function DayBoardView({ day, planDay, onAddWidget }: DayBoardViewProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const highlightTarget = searchParams.get('highlight') ?? '';
   const contentOrder = getDayContentOrder(planDay);
+  const isEmptyDay =
+    planDay.groups.length === 0 && planDay.tasks.length === 0 && planDay.widgets.length === 0;
   const collapsedGroups = useCollapsedGroups((state) => state.collapsed);
   const setCollapsedForDay = useCollapsedGroups((state) => state.setForDay);
   const allGroupsCollapsed =
@@ -120,6 +122,18 @@ export function DayBoardView({ day, planDay, onAddWidget }: DayBoardViewProps) {
             ref={contentRef}
             className="min-h-0 flex-none overflow-visible space-y-4 pr-1 scrollbar-none xl:flex-1 xl:overflow-y-auto xl:overscroll-contain"
           >
+            {isEmptyDay && (
+              <div
+                role="status"
+                className="flex min-h-48 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-800 px-6 text-center"
+              >
+                <p className="font-medium text-slate-300">Пусто</p>
+                <p className="text-sm text-slate-500">
+                  В этом дне пока нет карточек, материалов и виджетов.
+                </p>
+              </div>
+            )}
+
             <SortableContext
               items={contentOrder.map(getContentSortableId)}
               strategy={verticalListSortingStrategy}
@@ -176,7 +190,11 @@ export function DayBoardView({ day, planDay, onAddWidget }: DayBoardViewProps) {
                     item={item}
                     highlighted={highlightTarget === `widget:${widget.id}`}
                   >
-                    <PlanWidgetItem day={day} widget={widget} />
+                    <PlanWidgetItem
+                      day={day}
+                      widget={widget}
+                      highlighted={highlightTarget === `widget:${widget.id}`}
+                    />
                   </SortableContentItem>
                 );
               })}
