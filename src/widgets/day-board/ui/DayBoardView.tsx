@@ -41,9 +41,13 @@ export function DayBoardView({ day, planDay, onAddWidget }: DayBoardViewProps) {
     planDay.groups.length === 0 && planDay.tasks.length === 0 && planDay.widgets.length === 0;
   const collapsedGroups = useCollapsedGroups((state) => state.collapsed);
   const setCollapsedForDay = useCollapsedGroups((state) => state.setForDay);
-  const allGroupsCollapsed =
-    planDay.groups.length > 0 &&
-    planDay.groups.every((group) => isGroupCollapsed(collapsedGroups, day, group.id));
+  const collapsibleIds = [
+    ...planDay.groups.map((group) => group.id),
+    ...planDay.widgets.map((widget) => widget.id),
+  ];
+  const allItemsCollapsed =
+    collapsibleIds.length > 0 &&
+    collapsibleIds.every((id) => isGroupCollapsed(collapsedGroups, day, id));
 
   useEffect(() => {
     if (!highlightTarget || searchActive) return;
@@ -91,21 +95,21 @@ export function DayBoardView({ day, planDay, onAddWidget }: DayBoardViewProps) {
 
       {!searchActive && <AddContentMenu day={day} planDay={planDay} onAddWidget={onAddWidget} />}
 
-      {!searchActive && planDay.groups.length > 1 && (
+      {!searchActive && collapsibleIds.length > 1 && (
         <div className="flex justify-end">
           <Button
             size="sm"
             variant="ghost"
-            icon={allGroupsCollapsed ? <FaChevronDown /> : <FaChevronUp />}
+            icon={allItemsCollapsed ? <FaChevronDown /> : <FaChevronUp />}
             onClick={() =>
               setCollapsedForDay(
                 day,
-                planDay.groups.map((group) => group.id),
-                !allGroupsCollapsed,
+                collapsibleIds,
+                !allItemsCollapsed,
               )
             }
           >
-            {allGroupsCollapsed ? 'Развернуть все карточки' : 'Свернуть все карточки'}
+            {allItemsCollapsed ? 'Развернуть все' : 'Свернуть все'}
           </Button>
         </div>
       )}

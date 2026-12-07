@@ -129,6 +129,19 @@ describe('страница материалов', () => {
     expect(screen.getByText(/Пока нет заметок/)).toBeTruthy();
   });
 
+  it('сворачивает и разворачивает карточки вместе с виджетами', () => {
+    usePlanStore.getState().addWidget(1, 'day-notes', 'day');
+    renderDay1();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Свернуть все' }));
+    expect(screen.queryByText('Первый материал')).toBeNull();
+    expect(screen.queryByText(/Пока нет заметок/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Развернуть все' }));
+    expect(screen.getByText('Первый материал')).toBeTruthy();
+    expect(screen.getByText(/Пока нет заметок/)).toBeTruthy();
+  });
+
   it('находит материал с цифровым названием вместе с календарной датой', () => {
     const template = usePlanStore.getState().template;
     usePlanStore.setState({
