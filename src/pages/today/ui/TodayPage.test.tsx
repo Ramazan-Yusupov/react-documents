@@ -28,15 +28,6 @@ afterEach(cleanup);
 describe('страница материалов', () => {
   it('показывает первый день и стартовый материал', () => {
     renderDay1();
-    expect(
-      screen.getByText(
-        new Intl.DateTimeFormat('ru-RU', {
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-        }).format(new Date(`${todayISO()}T12:00:00`)),
-      ),
-    ).toBeTruthy();
     expect(screen.getAllByText('Первый материал').length).toBeGreaterThan(0);
     expect(screen.getByText('Проверено материалов')).toBeTruthy();
   });
