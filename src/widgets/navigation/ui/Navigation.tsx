@@ -5,7 +5,6 @@ import { isSuperadminActivated } from '@/features/admin';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   FaArrowRightArrowLeft,
-  FaChartLine,
   FaGear,
   FaListCheck,
   FaUserShield,
@@ -20,7 +19,6 @@ interface NavItem {
 
 const ITEMS: NavItem[] = [
   { to: PAGES.TODAY, label: 'Сегодня', icon: <FaListCheck /> },
-  { to: PAGES.PROGRESS, label: 'Прогресс', icon: <FaChartLine /> },
   { to: PAGES.CONVERSION, label: 'Конвертация', icon: <FaArrowRightArrowLeft /> },
   { to: PAGES.SETTINGS, label: 'Настройки', icon: <FaGear /> },
 ];
@@ -92,7 +90,7 @@ export function Navigation() {
         aria-label="Основная навигация"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-neutral-950/95 backdrop-blur md:hidden"
       >
-        <ul className={cn('grid', items.length === 5 ? 'grid-cols-5' : 'grid-cols-4')}>
+        <ul className={cn('grid', items.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
           {items.map((item) => (
             <li key={item.to}>
               <NavLink

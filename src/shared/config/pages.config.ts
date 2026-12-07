@@ -1,6 +1,5 @@
 export const PAGES = {
   TODAY: '/',
-  PROGRESS: '/progress',
   CONVERSION: '/conversion',
   ADMIN: '/admin',
   SETTINGS: '/settings',
