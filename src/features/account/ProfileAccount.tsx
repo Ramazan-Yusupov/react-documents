@@ -6,6 +6,7 @@ import { supabase } from '@/shared/config/supabase';
 import { Button, Card, Input, Modal, toast } from '@/shared/ui';
 import { Badge } from '@/shared/ui';
 import { useUserRole } from './useUserRole';
+import { forgetTrustedDevice } from './trustedDevice';
 
 function GuestActions() {
   const [mode, setMode] = useState<'login' | 'register' | null>(null);
@@ -91,6 +92,20 @@ function PasswordManager() {
       return;
     }
     setBusy(true);
+    const { data: revokeData, error: revokeError } = await supabase.functions.invoke(
+      'email-login',
+      { body: { action: 'revoke-trusted-devices', reason: 'Изменение пароля' } },
+    );
+    if (revokeError || revokeData?.error) {
+      toast.error(
+        revokeData?.error ||
+          revokeError?.message ||
+          'Не удалось отключить доверенные устройства.',
+      );
+      setBusy(false);
+      return;
+    }
+    forgetTrustedDevice();
     const { error } = await supabase.auth.updateUser({ password });
     if (error) {
       toast.error(error.message);

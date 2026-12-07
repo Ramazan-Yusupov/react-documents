@@ -1,14 +1,20 @@
-import type { ChangeEvent, DragEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type DragEvent } from 'react';
 import { FaPaperclip, FaTrash } from 'react-icons/fa6';
 
-import type { MaterialFile } from '@/entities/plan';
+import { usePlanStore, type MaterialFile } from '@/entities/plan';
+import { supabase } from '@/shared/config/supabase';
 import { Button, IconButton, toast } from '@/shared/ui';
 import { createContentIdentity, normalizeFileName } from '../model/fileIdentity';
+import {
+  ACCOUNT_MAX_FILES_PER_MATERIAL,
+  ACCOUNT_MAX_FILE_SIZE_BYTES,
+  calculateMaterialFileUsage,
+  GUEST_MAX_FILES_PER_MATERIAL,
+  GUEST_MAX_FILE_SIZE_BYTES,
+  GUEST_STORAGE_LIMIT_BYTES,
+} from '../model/localQuota';
 import { readMaterialFile, saveMaterialFile } from '../model/storage';
 import { FileTypeIcon } from './FileTypeIcon';
-
-const MAX_FILES = 50;
-const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
 interface MaterialFilePickerProps {
   files: MaterialFile[];
@@ -16,16 +22,33 @@ interface MaterialFilePickerProps {
 }
 
 export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps) {
+  const [isGuest, setIsGuest] = useState<boolean | null>(supabase ? null : true);
+
+  useEffect(() => {
+    if (!supabase) return;
+    void supabase.auth.getSession().then(({ data }) => setIsGuest(!data.session?.user));
+    const listener = supabase.auth.onAuthStateChange((_event, session) => {
+      setIsGuest(!session?.user);
+    });
+    return () => listener.data.subscription.unsubscribe();
+  }, []);
+
   async function addFiles(list: FileList | File[]) {
     const incoming = Array.from(list);
-    const available = MAX_FILES - files.length;
+    const guest = await hasGuestSession();
+    setIsGuest(guest);
+    const maxFiles = guest ? GUEST_MAX_FILES_PER_MATERIAL : ACCOUNT_MAX_FILES_PER_MATERIAL;
+    const maxFileSize = guest ? GUEST_MAX_FILE_SIZE_BYTES : ACCOUNT_MAX_FILE_SIZE_BYTES;
+    const available = maxFiles - files.length;
     if (available <= 0) {
-      toast.error('К материалу можно прикрепить не более 50 файлов.');
+      toast.error(`К материалу можно прикрепить не более ${maxFiles} файлов.`);
       return;
     }
 
     try {
       const metadata: MaterialFile[] = [];
+      let localUsage = calculateMaterialFileUsage(usePlanStore.getState(), files);
+      let rejected = 0;
       const knownNames = new Set(files.map((file) => normalizeFileName(file.name)));
       const knownContent = new Set(
         files.flatMap((file) =>
@@ -44,8 +67,18 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
 
       for (const file of incoming) {
         if (metadata.length >= available) break;
-        if (file.size > MAX_FILE_SIZE) {
-          toast.error(`Файл «${file.name}» превышает лимит 50 МБ.`);
+        if (file.size > maxFileSize) {
+          toast.error(
+            `Файл «${file.name}» превышает лимит ${formatFileSize(maxFileSize)}${guest ? ' для локального режима' : ''}.`,
+          );
+          rejected += 1;
+          continue;
+        }
+        if (guest && localUsage + file.size > GUEST_STORAGE_LIMIT_BYTES) {
+          toast.error(
+            `Локальное хранилище заполнено: доступно ${formatFileSize(GUEST_STORAGE_LIMIT_BYTES)}. Удалите ненужные файлы или войдите в аккаунт.`,
+          );
+          rejected += 1;
           continue;
         }
 
@@ -74,6 +107,7 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
         });
         knownNames.add(normalizedName);
         if (contentIdentity) knownContent.add(contentIdentity);
+        localUsage += file.size;
       }
 
       if (metadata.length) onChange([...files, ...metadata]);
@@ -83,9 +117,10 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
         toast.info(
           `Пропущены файлы с одинаковым содержимым и расширением: ${duplicateContents.join(', ')}`,
         );
-      const processed = metadata.length + duplicateNames.length + duplicateContents.length;
+      const processed =
+        metadata.length + duplicateNames.length + duplicateContents.length + rejected;
       if (incoming.length > processed)
-        toast.info(`Достигнут лимит: к материалу можно прикрепить до ${MAX_FILES} файлов.`);
+        toast.info(`Достигнут лимит: к материалу можно прикрепить до ${maxFiles} файлов.`);
     } catch {
       toast.error('Не удалось сохранить выбранные файлы в браузере.');
     }
@@ -111,10 +146,23 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
         <FaPaperclip className="text-blue-400" />
         <span className="text-sm font-medium">Прикрепить файлы</span>
         <span className="text-xs text-gray-400">
-          Перетащите сюда или выберите на компьютере · до 50 файлов · до 50 МБ каждый
+          Перетащите сюда или выберите на компьютере · до{' '}
+          {isGuest ? GUEST_MAX_FILES_PER_MATERIAL : ACCOUNT_MAX_FILES_PER_MATERIAL} файлов · до{' '}
+          {formatFileSize(
+            isGuest ? GUEST_MAX_FILE_SIZE_BYTES : ACCOUNT_MAX_FILE_SIZE_BYTES,
+          )}{' '}
+          каждый
         </span>
         <input className="sr-only" type="file" multiple onChange={handleInput} />
       </label>
+
+      {isGuest && (
+        <p className="text-xs text-gray-500">
+          Локальный режим: занято{' '}
+          {formatFileSize(calculateMaterialFileUsage(usePlanStore.getState(), files))} из{' '}
+          {formatFileSize(GUEST_STORAGE_LIMIT_BYTES)}. Лимит действует на все материалы.
+        </p>
+      )}
 
       {files.length > 0 && (
         <div className="scrollbar-styled grid min-h-0 flex-1 gap-2 overflow-y-auto overscroll-contain pr-1">
@@ -149,6 +197,12 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
       )}
     </div>
   );
+}
+
+async function hasGuestSession() {
+  if (!supabase) return true;
+  const { data } = await supabase.auth.getSession();
+  return !data.session?.user;
 }
 
 async function calculateChecksum(blob: Blob): Promise<string | null> {

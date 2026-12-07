@@ -342,6 +342,11 @@ Deno.serve(async (request) => {
           updated_at: new Date().toISOString(),
         })
         .eq('user_id', targetUserId);
+      await admin
+        .from('trusted_auth_devices')
+        .update({ revoked_at: new Date().toISOString() })
+        .eq('user_id', targetUserId)
+        .is('revoked_at', null);
       await writeAudit('user.banned', targetUserId, 'warning', {
         target_email: targetEmail,
         reason,

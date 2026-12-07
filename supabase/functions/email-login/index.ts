@@ -38,6 +38,17 @@ function requestMetadata(request: Request) {
   };
 }
 
+async function hashTrustedDeviceToken(value: unknown) {
+  const token = typeof value === 'string' ? value.trim() : '';
+  if (!/^[A-Za-z0-9_-]{43,128}$/.test(token)) return null;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function remainingDays(expiresAt: string) {
+  return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86_400_000));
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -125,6 +136,35 @@ Deno.serve(async (request) => {
         .eq('outcome', 'failed')
         .gte('created_at', since);
       return (count ?? 0) >= 5;
+    };
+
+    const trustedDurationDays = async (userId: string) => {
+      const { data } = await admin
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', userId)
+        .maybeSingle();
+      return data?.role === 'superadmin' ? 1 : 7;
+    };
+
+    const writeTrustedDeviceAudit = async (
+      eventType: 'auth.trusted_device_created' | 'auth.trusted_device_used' | 'auth.trusted_devices_revoked',
+      userId: string,
+      details: Record<string, unknown>,
+    ) => {
+      await admin.from('audit_logs').insert({
+        actor_id: userId,
+        target_user_id: userId,
+        event_type: eventType,
+        severity: eventType === 'auth.trusted_devices_revoked' ? 'warning' : 'info',
+        entity_type: 'auth',
+        entity_id: userId,
+        details: {
+          ...details,
+          ip_address: metadata.ipAddress,
+          user_agent: metadata.userAgent,
+        },
+      });
     };
 
     if (action === 'record-backup-event') {
@@ -297,6 +337,25 @@ Deno.serve(async (request) => {
       return json({ success: true });
     }
 
+    if (action === 'revoke-trusted-devices') {
+      const authorization = request.headers.get('Authorization') ?? '';
+      const userClient = createClient(url, anonKey, {
+        global: { headers: { Authorization: authorization } },
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { data } = await userClient.auth.getUser();
+      if (!data.user) return json({ error: 'Требуется вход в аккаунт.' }, 401);
+      await admin
+        .from('trusted_auth_devices')
+        .update({ revoked_at: new Date().toISOString() })
+        .eq('user_id', data.user.id)
+        .is('revoked_at', null);
+      await writeTrustedDeviceAudit('auth.trusted_devices_revoked', data.user.id, {
+        reason: String(body.reason || 'Запрос пользователя').slice(0, 300),
+      });
+      return json({ success: true });
+    }
+
     if (action === 'start') {
       const login = String(body.login || body.email || '')
         .trim()
@@ -366,6 +425,43 @@ Deno.serve(async (request) => {
         return json({ error: 'Неверная почта или пароль.' }, 400);
       }
 
+      const trustedTokenHash = await hashTrustedDeviceToken(body.trustedDeviceToken);
+      if (trustedTokenHash && body.forceOtp !== true) {
+        const { data: trustedDevice } = await admin
+          .from('trusted_auth_devices')
+          .select('id,expires_at')
+          .eq('user_id', passwordData.user.id)
+          .eq('token_hash', trustedTokenHash)
+          .is('revoked_at', null)
+          .gt('expires_at', new Date().toISOString())
+          .maybeSingle();
+        if (trustedDevice) {
+          await admin
+            .from('trusted_auth_devices')
+            .update({
+              last_used_at: new Date().toISOString(),
+              last_ip_address: metadata.ipAddress,
+              user_agent: metadata.userAgent,
+            })
+            .eq('id', trustedDevice.id);
+          await recordAttempt({
+            login,
+            userId: passwordData.user.id,
+            stage: 'password',
+            outcome: 'success',
+            reason: 'Пароль подтверждён, используется доверенный браузер',
+          });
+          await passwordClient.auth.signOut({ scope: 'local' });
+          return json({
+            success: true,
+            trusted: true,
+            email,
+            trustedUntil: trustedDevice.expires_at,
+            remainingDays: remainingDays(trustedDevice.expires_at),
+          });
+        }
+      }
+
       await recordAttempt({
         login,
         userId: passwordData.user.id,
@@ -396,6 +492,51 @@ Deno.serve(async (request) => {
         return json({ error: 'Не удалось отправить код. Попробуйте позже.' }, 400);
       }
       return json({ success: true, expiresIn: 600, email });
+    }
+
+    if (action === 'complete-trusted') {
+      const authorization = request.headers.get('Authorization') ?? '';
+      const session = sessionIdFromJwt(authorization);
+      const trustedTokenHash = await hashTrustedDeviceToken(body.trustedDeviceToken);
+      if (!session || !trustedTokenHash)
+        return json({ error: 'Доверенное устройство не найдено.' }, 401);
+
+      const userClient = createClient(url, anonKey, {
+        global: { headers: { Authorization: authorization } },
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { data } = await userClient.auth.getUser();
+      if (!data.user) return json({ error: 'Сессия входа недействительна.' }, 401);
+      const { data: trustedDevice } = await admin
+        .from('trusted_auth_devices')
+        .select('id,expires_at')
+        .eq('user_id', data.user.id)
+        .eq('token_hash', trustedTokenHash)
+        .is('revoked_at', null)
+        .gt('expires_at', new Date().toISOString())
+        .maybeSingle();
+      if (!trustedDevice) return json({ error: 'Срок доверия к браузеру истёк.' }, 403);
+
+      const { error } = await admin.from('verified_auth_sessions').upsert({
+        session_id: session,
+        user_id: data.user.id,
+        verified_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      });
+      if (error) return json({ error: 'Не удалось подтвердить новую сессию.' }, 500);
+      await writeTrustedDeviceAudit('auth.trusted_device_used', data.user.id, {
+        trusted_until: trustedDevice.expires_at,
+        remaining_days: remainingDays(trustedDevice.expires_at),
+        method: 'trusted_browser',
+      });
+      await recordAttempt({
+        login: data.user.email?.toLowerCase() ?? data.user.id,
+        userId: data.user.id,
+        stage: 'session',
+        outcome: 'success',
+        reason: 'Вход с доверенного браузера без OTP',
+      });
+      return json({ success: true, trustedUntil: trustedDevice.expires_at });
     }
 
     if (action === 'otp-failed') {
@@ -442,6 +583,33 @@ Deno.serve(async (request) => {
         expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
       });
       if (error) return json({ error: 'Не удалось завершить подтверждение входа.' }, 500);
+      const trustedTokenHash = await hashTrustedDeviceToken(body.trustedDeviceToken);
+      let trustedUntil: string | null = null;
+      if (trustedTokenHash) {
+        const days = await trustedDurationDays(data.user.id);
+        trustedUntil = new Date(Date.now() + days * 86_400_000).toISOString();
+        const { error: trustedError } = await admin.from('trusted_auth_devices').upsert(
+          {
+            user_id: data.user.id,
+            token_hash: trustedTokenHash,
+            user_agent: metadata.userAgent,
+            first_ip_address: metadata.ipAddress,
+            last_ip_address: metadata.ipAddress,
+            verified_at: new Date().toISOString(),
+            last_used_at: new Date().toISOString(),
+            expires_at: trustedUntil,
+            revoked_at: null,
+          },
+          { onConflict: 'user_id,token_hash' },
+        );
+        if (!trustedError) {
+          await writeTrustedDeviceAudit('auth.trusted_device_created', data.user.id, {
+            trusted_until: trustedUntil,
+            remaining_days: days,
+            method: 'email_otp',
+          });
+        }
+      }
       await admin.from('auth_login_challenges').delete().eq('user_id', data.user.id);
       await recordAttempt({
         login: data.user.email?.toLowerCase() ?? data.user.id,
@@ -450,7 +618,7 @@ Deno.serve(async (request) => {
         outcome: 'success',
         reason: 'Пароль и OTP подтверждены',
       });
-      return json({ success: true });
+      return json({ success: true, trustedUntil });
     }
 
     return json({ error: 'Unknown action' }, 400);

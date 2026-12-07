@@ -1068,6 +1068,8 @@ function detailLabel(key: string) {
     file_size_bytes: 'Размер файла',
     mime_type: 'MIME-тип',
     day_number: 'Номер дня',
+    trusted_until: 'Код снова потребуется после',
+    remaining_days: 'Осталось без повторного кода, дней',
   };
   return labels[key] ?? key.replaceAll('_', ' ');
 }
@@ -1114,6 +1116,9 @@ function eventLabel(event: string) {
     'auth.login_success': 'Успешный этап входа',
     'auth.login_failed': 'Неудачная попытка входа',
     'auth.login_blocked': 'Вход временно ограничен',
+    'auth.trusted_device_created': 'Браузер подтверждён кодом',
+    'auth.trusted_device_used': 'Вход с доверенного браузера',
+    'auth.trusted_devices_revoked': 'Доверенные браузеры отключены',
     'superadmin.activated': 'Активация SUPERADMIN',
     'superadmin.activation_failed': 'Неудачная активация SUPERADMIN',
     'calendar.reset': 'Сброс календаря',

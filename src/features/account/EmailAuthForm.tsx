@@ -2,6 +2,7 @@ import { supabase } from '@/shared/config/supabase';
 import { PAGES } from '@/shared/config';
 import { useState, type FormEvent } from 'react';
 import { Button, Input, Modal } from '@/shared/ui';
+import { getTrustedDeviceToken, rememberTrustedDevice } from './trustedDevice';
 
 function authErrorMessage(error: unknown) {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
@@ -88,6 +89,7 @@ export function EmailAuthForm({
         return;
       }
       if (verify && !register) {
+        const trustedDeviceToken = getTrustedDeviceToken();
         const { error: verifyError } = await auth.verifyOtp({
           email: verifiedEmail,
           token: code.trim(),
@@ -100,12 +102,13 @@ export function EmailAuthForm({
           throw verifyError;
         }
         const { data, error: completeError } = await supabase.functions.invoke('email-login', {
-          body: { action: 'complete' },
+          body: { action: 'complete', trustedDeviceToken },
         });
         if (completeError || data?.error) {
           await auth.signOut({ scope: 'local' });
           throw new Error(data?.error || completeError?.message || 'Вход не подтверждён.');
         }
+        rememberTrustedDevice(data?.trustedUntil);
         onClose();
         return;
       }
@@ -130,11 +133,32 @@ export function EmailAuthForm({
           setPassword('');
         }
       } else {
+        const trustedDeviceToken = getTrustedDeviceToken();
         const { data, error } = await supabase.functions.invoke('email-login', {
-          body: { action: 'start', login: address, password },
+          body: { action: 'start', login: address, password, trustedDeviceToken },
         });
         if (error || data?.error) {
           throw new Error(data?.error || error?.message || 'Не удалось отправить код.');
+        }
+        if (data?.trusted) {
+          const { error: signInError } = await auth.signInWithPassword({
+            email: String(data.email || address),
+            password,
+          });
+          if (signInError) throw signInError;
+          const { data: trustedData, error: trustedError } = await supabase.functions.invoke(
+            'email-login',
+            { body: { action: 'complete-trusted', trustedDeviceToken } },
+          );
+          if (trustedError || trustedData?.error) {
+            await auth.signOut({ scope: 'local' });
+            throw new Error(
+              trustedData?.error || trustedError?.message || 'Доверенный вход не подтверждён.',
+            );
+          }
+          rememberTrustedDevice(trustedData?.trustedUntil || data.trustedUntil);
+          onClose();
+          return;
         }
         setVerifiedEmail(String(data.email || address));
         setVerify(true);
@@ -218,7 +242,13 @@ export function EmailAuthForm({
                     if (error) throw error;
                   } else {
                     const { data, error } = await supabase.functions.invoke('email-login', {
-                      body: { action: 'start', login: email.trim(), password },
+                      body: {
+                        action: 'start',
+                        login: email.trim(),
+                        password,
+                        trustedDeviceToken: getTrustedDeviceToken(),
+                        forceOtp: true,
+                      },
                     });
                     if (error || data?.error) {
                       throw new Error(data?.error || error?.message || 'Не удалось отправить код.');
