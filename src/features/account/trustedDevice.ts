@@ -34,6 +34,19 @@ export function rememberTrustedDevice(expiresAt?: string) {
   );
 }
 
+export function hasActiveTrustedDevice() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as
+      | StoredTrustedDevice
+      | null;
+    return Boolean(
+      stored?.token && stored.expiresAt && new Date(stored.expiresAt).getTime() > Date.now(),
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function forgetTrustedDevice() {
   localStorage.removeItem(STORAGE_KEY);
 }

@@ -2,7 +2,11 @@ import { supabase } from '@/shared/config/supabase';
 import { PAGES } from '@/shared/config';
 import { useState, type FormEvent } from 'react';
 import { Button, Input, Modal } from '@/shared/ui';
-import { getTrustedDeviceToken, rememberTrustedDevice } from './trustedDevice';
+import {
+  getTrustedDeviceToken,
+  hasActiveTrustedDevice,
+  rememberTrustedDevice,
+} from './trustedDevice';
 
 function authErrorMessage(error: unknown) {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
@@ -322,7 +326,9 @@ export function EmailAuthForm({
                 ? 'Подтвердить и войти'
                 : register
                   ? 'Зарегистрироваться'
-                  : 'Получить код для входа'}
+                  : hasActiveTrustedDevice()
+                    ? 'Войти'
+                    : 'Получить код для входа'}
           </Button>
         )}
         {!register && !verify && !recover && (

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   forgetTrustedDevice,
   getTrustedDeviceToken,
+  hasActiveTrustedDevice,
   rememberTrustedDevice,
 } from './trustedDevice';
 
@@ -21,5 +22,13 @@ describe('trustedDevice', () => {
     expect(localStorage.getItem('documents-trusted-device-v1')).toContain(token);
     forgetTrustedDevice();
     expect(localStorage.getItem('documents-trusted-device-v1')).toBeNull();
+  });
+
+  it('показывает быстрый вход только пока срок доверия не истёк', () => {
+    rememberTrustedDevice(new Date(Date.now() + 60_000).toISOString());
+    expect(hasActiveTrustedDevice()).toBe(true);
+
+    rememberTrustedDevice(new Date(Date.now() - 60_000).toISOString());
+    expect(hasActiveTrustedDevice()).toBe(false);
   });
 });
