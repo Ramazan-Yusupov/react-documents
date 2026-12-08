@@ -13,6 +13,7 @@ export type { ConvertedFilePreview } from './model/previewConverters';
 export { readMaterialFile, saveMaterialBlob, saveMaterialFile } from './model/storage';
 export {
   deleteMaterialFiles,
+  recoverMaterialFile,
   syncMaterialFiles,
   syncPlanMaterialFiles,
 } from './model/cloudStorage';

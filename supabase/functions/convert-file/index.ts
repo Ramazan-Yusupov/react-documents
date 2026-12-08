@@ -16,6 +16,14 @@ function json(body: unknown, status = 200) {
 
 function providerError(responseStatus: number, payload: { message?: string; code?: string }) {
   const details = `${payload.code ?? ''} ${payload.message ?? ''}`.toLowerCase();
+  if (
+    responseStatus === 401 ||
+    responseStatus === 403 ||
+    details.includes('invalid key') ||
+    details.includes('api key')
+  ) {
+    return 'Серверный ключ CloudConvert недействителен. Обратитесь к администратору.';
+  }
   if (details.includes('credit') || details.includes('quota') || details.includes('balance')) {
     return 'Бесплатный лимит CloudConvert исчерпан. Попробуйте после его обновления.';
   }

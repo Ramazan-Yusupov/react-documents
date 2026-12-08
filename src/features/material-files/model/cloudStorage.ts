@@ -8,6 +8,7 @@ import {
 } from './storage';
 
 const BUCKET = 'material-files';
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
 
 type FileContext = {
   day: number;
@@ -38,6 +39,71 @@ export async function syncPlanMaterialFiles(userId: string, plan: UserPlanData) 
   }
 
   if (contexts.size) await uploadFiles(userId, [...contexts.values()]);
+}
+
+/**
+ * Восстанавливает потерянный Blob, не меняя ID файла в плане и ссылки на него.
+ * Работает для любого расширения: формат влияет только на последующий просмотр.
+ */
+export async function recoverMaterialFile(
+  day: number,
+  materialId: string,
+  metadata: MaterialFile,
+  source: File,
+) {
+  if (source.size > MAX_FILE_SIZE_BYTES) {
+    throw new Error('Файл превышает максимальный размер 50 МБ.');
+  }
+  const expectedExtension = fileExtension(metadata.name);
+  const sourceExtension = fileExtension(source.name);
+  if (expectedExtension !== sourceExtension) {
+    throw new Error(`Выберите файл формата .${expectedExtension || 'без расширения'}.`);
+  }
+  const checksum = await calculateChecksum(source);
+  if (metadata.checksum && checksum && metadata.checksum !== checksum) {
+    throw new Error('Содержимое выбранного файла не совпадает с сохранённым оригиналом.');
+  }
+
+  await saveMaterialBlob(metadata.id, source);
+  const userId = await getCurrentUserId();
+  if (!userId || !supabase) return { cloud: false, warning: null };
+
+  const storagePath = `${userId}/${metadata.id}/${safeFileName(metadata.name)}`;
+  const mimeType = source.type || metadata.type || 'application/octet-stream';
+  const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, source, {
+    contentType: mimeType,
+    upsert: true,
+  });
+  if (uploadError) {
+    return {
+      cloud: false,
+      warning: `Локальная копия сохранена, но облако недоступно: ${uploadError.message}`,
+    };
+  }
+
+  const { error: metadataError } = await supabase.from('material_files').upsert({
+    id: metadata.id,
+    user_id: userId,
+    material_id: materialId,
+    day_number: day,
+    original_name: metadata.name,
+    mime_type: mimeType,
+    size_bytes: source.size,
+    checksum_sha256: checksum ?? metadata.checksum ?? null,
+    storage_path: storagePath,
+    conversion_status: 'pending',
+    metadata: {
+      localCreatedAt: metadata.createdAt,
+      recoveredAt: new Date().toISOString(),
+    },
+  });
+  if (metadataError) {
+    return {
+      cloud: false,
+      warning: `Файл загружен, но метаданные не восстановлены: ${metadataError.message}`,
+    };
+  }
+  return { cloud: true, warning: null };
 }
 
 export async function downloadCloudMaterialFile(
@@ -187,4 +253,15 @@ async function getCurrentUserId() {
 
 function safeFileName(name: string) {
   return name.trim().replace(/[\\/\0]/g, '_') || 'file';
+}
+
+function fileExtension(name: string) {
+  const dot = name.lastIndexOf('.');
+  return dot >= 0 ? name.slice(dot + 1).toLocaleLowerCase('en-US') : '';
+}
+
+async function calculateChecksum(blob: Blob): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null;
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }

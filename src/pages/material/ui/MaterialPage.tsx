@@ -5,6 +5,7 @@ import {
   FaChevronRight,
   FaDownload,
   FaMagnifyingGlass,
+  FaRotate,
 } from 'react-icons/fa6';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 
@@ -25,6 +26,7 @@ import {
   loadPresentationPreview,
   loadTiffPreview,
   readMaterialFile,
+  recoverMaterialFile,
   type ConvertedFilePreview as ConvertedFilePreviewData,
 } from '@/features/material-files';
 import { useRecentMaterials } from '@/features/recent-materials';
@@ -343,6 +345,9 @@ function FilePreview({
     undefined,
   );
   const [conversionError, setConversionError] = useState(false);
+  const [recoveryRevision, setRecoveryRevision] = useState(0);
+  const [isRecovering, setIsRecovering] = useState(false);
+  const recoveryInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -373,7 +378,31 @@ function FilePreview({
     return () => {
       active = false;
     };
-  }, [day, file, materialId]);
+  }, [day, file, materialId, recoveryRevision]);
+
+  async function recoverFile(source: File) {
+    setIsRecovering(true);
+    try {
+      const result = await recoverMaterialFile(day, materialId, file, source);
+      if (result.warning) toast.error(result.warning);
+      else
+        toast.success(
+          result.cloud
+            ? 'Файл восстановлен локально и в облаке.'
+            : 'Файл восстановлен на этом устройстве.',
+        );
+      setBlob(undefined);
+      setText('');
+      setConverted(undefined);
+      setConversionError(false);
+      setRecoveryRevision((revision) => revision + 1);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось восстановить файл.');
+    } finally {
+      setIsRecovering(false);
+      if (recoveryInputRef.current) recoveryInputRef.current.value = '';
+    }
+  }
 
   const fileKind = getFileKind(file);
   const previewBlob = useMemo(() => {
@@ -401,9 +430,36 @@ function FilePreview({
     return (
       <div
         role="alert"
-        className="flex min-h-72 items-center justify-center p-6 text-center text-red-300"
+        className="flex min-h-72 flex-col items-center justify-center gap-4 p-6 text-center text-red-300"
       >
-        Файл недоступен на этом устройстве. Метаданные сохранены, но локальный файл не найден.
+        <div>
+          <p>Оригинал файла отсутствует локально и в облаке.</p>
+          <p className="mt-1 text-sm text-gray-500">
+            Материал и метаданные сохранены. Выберите исходный файл, чтобы восстановить его под тем
+            же ID на всех устройствах.
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          icon={<FaRotate />}
+          isLoading={isRecovering}
+          onClick={() => recoveryInputRef.current?.click()}
+        >
+          Восстановить оригинал
+        </Button>
+        <input
+          ref={recoveryInputRef}
+          type="file"
+          className="sr-only"
+          accept={file.name.includes('.') ? `.${file.name.split('.').pop()}` : undefined}
+          onChange={(event) => {
+            const source = event.target.files?.[0];
+            if (source) void recoverFile(source);
+          }}
+        />
+        <p className="max-w-xl truncate text-xs text-gray-600" title={file.name}>
+          Ожидается: {file.name}
+        </p>
       </div>
     );
 
