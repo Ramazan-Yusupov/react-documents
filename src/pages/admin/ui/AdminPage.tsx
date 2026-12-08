@@ -22,6 +22,7 @@ import {
   FaBookOpen,
   FaChartSimple,
   FaDownload,
+  FaFolderOpen,
   FaRotate,
   FaShieldHalved,
   FaSliders,
@@ -29,8 +30,9 @@ import {
   FaUserShield,
 } from 'react-icons/fa6';
 import { Navigate } from 'react-router-dom';
+import { AdminUserFilesPanel } from './AdminUserFilesPanel';
 
-type View = 'users' | 'audit' | 'security' | 'stats';
+type View = 'users' | 'audit' | 'security' | 'stats' | 'files';
 
 export function AdminPage() {
   const access = useUserRole();
@@ -53,6 +55,9 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
+  const [fileAccessUser, setFileAccessUser] = useState<AdminUser | null>(null);
+  const [fileAccessReason, setFileAccessReason] = useState('');
+  const [activeFileAccessReason, setActiveFileAccessReason] = useState('');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -149,6 +154,24 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     setSelectedUser(user);
     setView('audit');
     void loadLogs(user.id);
+  };
+
+  const requestUserFiles = (user: AdminUser) => {
+    setFileAccessUser(user);
+    setFileAccessReason('');
+  };
+
+  const openUserFiles = () => {
+    const reason = fileAccessReason.trim();
+    if (!fileAccessUser || reason.length < 5) {
+      toast.error('Укажите понятную причину просмотра — минимум 5 символов.');
+      return;
+    }
+    setSelectedUser(fileAccessUser);
+    setActiveFileAccessReason(reason);
+    setFileAccessUser(null);
+    setFileAccessReason('');
+    setView('files');
   };
 
   const executeAction = async (action: () => Promise<unknown>, success: string) => {
@@ -309,6 +332,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
                   user={user}
                   actorRole={actorRole}
                   onLog={openUserLog}
+                  onFiles={requestUserFiles}
                   onAction={runAction}
                 />
               ))
@@ -318,6 +342,16 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
             )}
           </div>
         </>
+      ) : view === 'files' && selectedUser ? (
+        <AdminUserFilesPanel
+          user={selectedUser}
+          reason={activeFileAccessReason}
+          onBack={() => {
+            setView('users');
+            setSelectedUser(null);
+            setActiveFileAccessReason('');
+          }}
+        />
       ) : view === 'audit' ? (
         <AuditList
           key={selectedUser?.id ?? 'global'}
@@ -344,6 +378,47 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
       ) : (
         <StatsPanel stats={stats} isLoading={isLoading} onRefresh={loadStats} />
       )}
+
+      <Modal
+        open={Boolean(fileAccessUser)}
+        onClose={() => {
+          setFileAccessUser(null);
+          setFileAccessReason('');
+        }}
+        title="Доступ к файлам пользователя"
+      >
+        <div className="grid gap-4">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
+            Это конфиденциальный режим только для SUPERADMIN. Причина, просмотр каждого файла и
+            скачивание будут записаны в журнал.
+          </div>
+          <p className="break-all text-sm text-gray-400">Пользователь: {fileAccessUser?.email}</p>
+          <Input
+            autoFocus
+            label="Причина просмотра"
+            placeholder="Например: проверка обращения №…"
+            value={fileAccessReason}
+            onChange={(event) => setFileAccessReason(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') openUserFiles();
+            }}
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setFileAccessUser(null);
+                setFileAccessReason('');
+              }}
+            >
+              Отмена
+            </Button>
+            <Button icon={<FaFolderOpen />} onClick={openUserFiles}>
+              Открыть только для просмотра
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={Boolean(pendingAction)}
@@ -521,11 +596,13 @@ function UserRow({
   user,
   actorRole,
   onLog,
+  onFiles,
   onAction,
 }: {
   user: AdminUser;
   actorRole: 'admin' | 'superadmin';
   onLog: (user: AdminUser) => void;
+  onFiles: (user: AdminUser) => void;
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
 }) {
   const protectedUser = user.role === 'superadmin';
@@ -626,6 +703,16 @@ function UserRow({
           <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
             Открыть журнал
           </Button>
+          {actorRole === 'superadmin' && !protectedUser && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<FaFolderOpen />}
+              onClick={() => onFiles(user)}
+            >
+              Просмотреть материалы
+            </Button>
+          )}
           {actorRole === 'superadmin' &&
             !protectedUser &&
             (user.status === 'banned' ? (
@@ -1070,6 +1157,11 @@ function detailLabel(key: string) {
     day_number: 'Номер дня',
     trusted_until: 'Код снова потребуется после',
     remaining_days: 'Осталось без повторного кода, дней',
+    visible_files: 'Показано файлов',
+    total_files: 'Всего файлов',
+    page: 'Страница',
+    file_id: 'ID файла',
+    material_id: 'ID материала',
   };
   return labels[key] ?? key.replaceAll('_', ' ');
 }
@@ -1135,6 +1227,9 @@ function eventLabel(event: string) {
     'conversion.status_changed': 'Изменение статуса конвертации',
     'conversion.finished': 'Конвертация завершена',
     'conversion.failed': 'Ошибка конвертации',
+    'admin.user_files_opened': 'Открытие материалов пользователя',
+    'admin.user_file_viewed': 'Просмотр файла пользователя',
+    'admin.user_file_downloaded': 'Скачивание файла пользователя',
   };
   return labels[event] ?? event;
 }

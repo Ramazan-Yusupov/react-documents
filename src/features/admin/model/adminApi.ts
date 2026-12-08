@@ -48,6 +48,19 @@ export interface AdminStats {
   generatedAt: string;
 }
 
+export interface AdminMaterialFile {
+  id: string;
+  materialId: string;
+  materialTitle: string | null;
+  groupTitle: string | null;
+  day: number;
+  dayDate: string | null;
+  name: string;
+  type: string;
+  size: number;
+  createdAt: string;
+}
+
 async function invoke<T>(body: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('Supabase не подключён.');
   const { data, error } = await supabase.functions.invoke('admin-users', { body });
@@ -131,6 +144,33 @@ export function getAuditLogs(targetUserId?: string) {
   return invoke<{ logs: AuditLog[]; selfRevealed: boolean }>({
     action: 'logs',
     targetUserId,
+    activationToken: activationToken(),
+  });
+}
+
+export function getAdminMaterialFiles(targetUserId: string, reason: string, page = 1) {
+  return invoke<{ files: AdminMaterialFile[]; page: number; total: number }>({
+    action: 'list-material-files',
+    targetUserId,
+    reason,
+    page,
+    perPage: 200,
+    activationToken: activationToken(),
+  });
+}
+
+export function getAdminMaterialFileUrl(
+  targetUserId: string,
+  fileId: string,
+  reason: string,
+  download = false,
+) {
+  return invoke<{ url: string; expiresIn: number }>({
+    action: 'material-file-url',
+    targetUserId,
+    fileId,
+    reason,
+    download,
     activationToken: activationToken(),
   });
 }

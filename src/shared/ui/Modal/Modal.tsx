@@ -17,7 +17,9 @@ interface ModalProps {
   bodyClassName?: string;
 }
 
-const sizes = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-2xl' };
+// Каждый размер примерно на 100 px шире прежнего. На узком экране модалка
+// по-прежнему ограничена доступной шириной окна.
+const sizes = { sm: 'max-w-[30rem]', md: 'max-w-[34rem]', lg: 'max-w-[48rem]' };
 
 export function Modal({ open, onClose, title, children, footer, size = 'md', closeOnBackdrop = true, className, bodyClassName }: ModalProps) {
   return (
@@ -39,8 +41,8 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', clo
                 <IconButton size="sm" variant="ghost" ariaLabel="Закрыть" icon={<FaXmark />} />
               </Dialog.Close>
           </div>
-          <div className={cn('scrollbar-styled flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 pb-5', bodyClassName)}>
-            <div className="flex min-h-0 flex-1 flex-col gap-4">{children}</div>
+          <div className={cn('scrollbar-styled flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-5 pb-5', bodyClassName)}>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">{children}</div>
           </div>
           {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-white/10 p-5">{footer}</div>}
         </Dialog.Content>

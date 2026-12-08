@@ -263,6 +263,142 @@ Deno.serve(async (request) => {
     const { data: targetAuth } = await admin.auth.admin.getUserById(targetUserId);
     const targetEmail = targetAuth.user?.email ?? null;
 
+    if (action === 'list-material-files') {
+      const reason = String(body.reason || '').trim().slice(0, 500);
+      if (reason.length < 5) return json({ error: 'Укажите причину просмотра файлов.' }, 400);
+      const page = Math.max(1, Number(body.page) || 1);
+      const perPage = Math.min(200, Math.max(1, Number(body.perPage) || 100));
+      const from = (page - 1) * perPage;
+      const { data: rows, error, count } = await admin
+        .from('material_files')
+        .select(
+          'id,material_id,day_number,original_name,mime_type,size_bytes,created_at',
+          { count: 'exact' },
+        )
+        .eq('user_id', targetUserId)
+        .order('created_at', { ascending: false })
+        .range(from, from + perPage - 1);
+      if (error) return json({ error: error.message }, 400);
+
+      const { data: planRow } = await admin
+        .from('account_plans')
+        .select('payload')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      const payload = planRow?.payload as Record<string, unknown> | undefined;
+      const plan = payload?.plan as Record<string, unknown> | undefined;
+      const template = plan?.template as Record<string, unknown> | undefined;
+      const templateDays = Array.isArray(template?.days) ? template.days : [];
+      const overrides =
+        plan?.dayOverrides && typeof plan.dayOverrides === 'object'
+          ? (plan.dayOverrides as Record<string, unknown>)
+          : {};
+      const calendarStartDate =
+        typeof plan?.calendarStartDate === 'string' ? plan.calendarStartDate : null;
+      const materialMap = new Map<
+        string,
+        { materialTitle: string | null; groupTitle: string | null }
+      >();
+      for (const templateDay of templateDays) {
+        if (!templateDay || typeof templateDay !== 'object') continue;
+        const sourceDay = templateDay as Record<string, unknown>;
+        const dayNumber = Number(sourceDay.day);
+        const day =
+          overrides[String(dayNumber)] && typeof overrides[String(dayNumber)] === 'object'
+            ? (overrides[String(dayNumber)] as Record<string, unknown>)
+            : sourceDay;
+        const groups = Array.isArray(day.groups) ? day.groups : [];
+        const groupTitles = new Map<string, string>();
+        for (const group of groups) {
+          if (!group || typeof group !== 'object') continue;
+          const value = group as Record<string, unknown>;
+          if (typeof value.id === 'string' && typeof value.title === 'string') {
+            groupTitles.set(value.id, value.title);
+          }
+        }
+        const tasks = Array.isArray(day.tasks) ? day.tasks : [];
+        for (const task of tasks) {
+          if (!task || typeof task !== 'object') continue;
+          const value = task as Record<string, unknown>;
+          if (typeof value.id !== 'string') continue;
+          materialMap.set(`${dayNumber}:${value.id}`, {
+            materialTitle: typeof value.title === 'string' ? value.title : null,
+            groupTitle:
+              typeof value.groupId === 'string' ? (groupTitles.get(value.groupId) ?? null) : null,
+          });
+        }
+      }
+
+      const dateForDay = (dayNumber: number) => {
+        if (!calendarStartDate) return null;
+        const parts = calendarStartDate.split('-').map(Number);
+        if (parts.length !== 3 || parts.some((value) => !Number.isFinite(value))) return null;
+        const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + dayNumber - 1));
+        return date.toISOString().slice(0, 10);
+      };
+      const files = (rows ?? []).map((row) => {
+        const context = materialMap.get(`${row.day_number}:${row.material_id}`);
+        return {
+          id: row.id,
+          materialId: row.material_id,
+          materialTitle: context?.materialTitle ?? null,
+          groupTitle: context?.groupTitle ?? null,
+          day: row.day_number,
+          dayDate: dateForDay(row.day_number),
+          name: row.original_name,
+          type: row.mime_type,
+          size: Number(row.size_bytes),
+          createdAt: row.created_at,
+        };
+      });
+      await writeAudit('admin.user_files_opened', targetUserId, 'info', {
+        target_email: targetEmail,
+        reason,
+        visible_files: files.length,
+        total_files: count ?? files.length,
+        page,
+      });
+      return json({ files, page, total: count ?? files.length });
+    }
+
+    if (action === 'material-file-url') {
+      const reason = String(body.reason || '').trim().slice(0, 500);
+      if (reason.length < 5) return json({ error: 'Укажите причину просмотра файла.' }, 400);
+      const fileId = String(body.fileId || '');
+      if (!fileId) return json({ error: 'Файл не указан.' }, 400);
+      const { data: file, error: fileError } = await admin
+        .from('material_files')
+        .select('id,original_name,mime_type,size_bytes,storage_path,material_id,day_number')
+        .eq('id', fileId)
+        .eq('user_id', targetUserId)
+        .maybeSingle();
+      if (fileError) return json({ error: fileError.message }, 400);
+      if (!file) return json({ error: 'Файл не найден или уже удалён.' }, 404);
+      const download = body.download === true;
+      const storage = admin.storage.from('material-files');
+      const { data: signed, error: signedError } = download
+        ? await storage.createSignedUrl(file.storage_path, 120, { download: file.original_name })
+        : await storage.createSignedUrl(file.storage_path, 120);
+      if (signedError || !signed?.signedUrl)
+        return json({ error: signedError?.message || 'Не удалось открыть файл.' }, 400);
+      await writeAudit(
+        download ? 'admin.user_file_downloaded' : 'admin.user_file_viewed',
+        targetUserId,
+        'info',
+        {
+          target_email: targetEmail,
+          reason,
+          file_id: file.id,
+          file_name: file.original_name,
+          mime_type: file.mime_type,
+          size_bytes: Number(file.size_bytes),
+          material_id: file.material_id,
+          day_number: file.day_number,
+        },
+      );
+      return json({ url: signed.signedUrl, expiresIn: 120 });
+    }
+
     if (action === 'set-quotas') {
       const materialStorageLimitBytes = Number(body.materialStorageLimitBytes);
       const maxFileSizeBytes = Number(body.maxFileSizeBytes);

@@ -27,8 +27,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     },
     ref,
   ) => {
+    const label = title ?? children;
+    const tooltip = typeof label === 'string' ? label : undefined;
     const baseStyles =
-      'font-semibold rounded-lg transition-all flex items-center justify-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed!';
+      'min-w-0 max-w-full overflow-hidden font-semibold rounded-lg transition-all flex items-center justify-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed!';
 
     const variants = {
       primary: 'bg-blue-500 hover:bg-blue-600 text-white shadow-md disabled:hover:bg-blue-500',
@@ -52,11 +54,16 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         type="button"
         disabled={disabled || isLoading}
         aria-busy={isLoading || undefined}
+        title={tooltip}
         className={cn(baseStyles, variants[variant], sizes[size], fullWidth && 'w-full', className)}
         {...props}
       >
-        {isLoading ? <LoadingUI isLoading size="sm" text="" /> : icon}
-        {title ?? children}
+        {(isLoading || icon) && (
+          <span className="shrink-0">
+            {isLoading ? <LoadingUI isLoading size="sm" text="" /> : icon}
+          </span>
+        )}
+        <span className="min-w-0 truncate">{label}</span>
       </button>
     );
   },
