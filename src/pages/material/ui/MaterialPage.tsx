@@ -88,7 +88,12 @@ export function MaterialPage() {
 
   async function downloadFile(file: MaterialFile) {
     try {
-      const blob = await readMaterialFile(file.id);
+      const blob = await readMaterialFile(file.id, {
+        fileName: file.name,
+        mimeType: file.type,
+        materialId: material!.id,
+        day: dayNumber,
+      });
       if (!blob) {
         toast.error('Файл недоступен на этом устройстве.');
         return;
@@ -230,7 +235,12 @@ export function MaterialPage() {
           </div>
 
           {selectedFile ? (
-            <FilePreview key={selectedFile.id} file={selectedFile} />
+            <FilePreview
+              key={selectedFile.id}
+              file={selectedFile}
+              materialId={material.id}
+              day={dayNumber}
+            />
           ) : (
             <div className="flex min-h-72 items-center justify-center rounded-xl border border-dashed border-slate-800 p-6 text-center text-gray-500">
               У этого материала пока нет прикреплённых файлов. Добавьте их через кнопку
@@ -318,7 +328,15 @@ function FileButton({
   );
 }
 
-function FilePreview({ file }: { file: MaterialFile }) {
+function FilePreview({
+  file,
+  materialId,
+  day,
+}: {
+  file: MaterialFile;
+  materialId: string;
+  day: number;
+}) {
   const [blob, setBlob] = useState<Blob | null | undefined>(undefined);
   const [text, setText] = useState('');
   const [converted, setConverted] = useState<ConvertedFilePreviewData | null | undefined>(
@@ -328,7 +346,12 @@ function FilePreview({ file }: { file: MaterialFile }) {
 
   useEffect(() => {
     let active = true;
-    void readMaterialFile(file.id)
+    void readMaterialFile(file.id, {
+      fileName: file.name,
+      mimeType: file.type,
+      materialId,
+      day,
+    })
       .then(async (value) => {
         if (!active) return;
         setBlob(value);
@@ -350,7 +373,7 @@ function FilePreview({ file }: { file: MaterialFile }) {
     return () => {
       active = false;
     };
-  }, [file]);
+  }, [day, file, materialId]);
 
   const fileKind = getFileKind(file);
   const previewBlob = useMemo(() => {

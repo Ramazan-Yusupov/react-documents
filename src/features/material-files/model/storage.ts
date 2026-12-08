@@ -41,12 +41,22 @@ export async function readLocalMaterialFile(id: string): Promise<Blob | null> {
   return result;
 }
 
-export async function readMaterialFile(id: string): Promise<Blob | null> {
+export interface CloudMaterialFileContext {
+  fileName: string;
+  mimeType: string;
+  materialId: string;
+  day: number;
+}
+
+export async function readMaterialFile(
+  id: string,
+  context?: CloudMaterialFileContext,
+): Promise<Blob | null> {
   const local = await readLocalMaterialFile(id);
   if (local) return local;
 
   const { downloadCloudMaterialFile } = await import('./cloudStorage');
-  return downloadCloudMaterialFile(id);
+  return downloadCloudMaterialFile(id, context);
 }
 
 export async function deleteLocalMaterialFile(id: string): Promise<void> {

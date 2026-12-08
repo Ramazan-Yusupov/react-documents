@@ -1,7 +1,11 @@
 import { usePlanStore, type MaterialFile, type UserPlanData } from '@/entities/plan';
 import { supabase } from '@/shared/config/supabase';
 
-import { readLocalMaterialFile, saveMaterialBlob } from './storage';
+import {
+  readLocalMaterialFile,
+  saveMaterialBlob,
+  type CloudMaterialFileContext,
+} from './storage';
 
 const BUCKET = 'material-files';
 
@@ -36,24 +40,51 @@ export async function syncPlanMaterialFiles(userId: string, plan: UserPlanData) 
   if (contexts.size) await uploadFiles(userId, [...contexts.values()]);
 }
 
-export async function downloadCloudMaterialFile(id: string): Promise<Blob | null> {
+export async function downloadCloudMaterialFile(
+  id: string,
+  context?: CloudMaterialFileContext,
+): Promise<Blob | null> {
   if (!supabase) return null;
 
-  const { data: row, error: rowError } = await supabase
+  const { data: exactRow, error: rowError } = await supabase
     .from('material_files')
     .select('storage_path,mime_type')
     .eq('id', id)
     .maybeSingle();
 
-  if (rowError || !row?.storage_path) return null;
+  if (rowError) return null;
 
-  const { data, error } = await supabase.storage.from(BUCKET).download(row.storage_path);
-  if (error || !data) return null;
+  const candidates: Array<{ storage_path: string; mime_type: string }> = exactRow ? [exactRow] : [];
+  // Старые планы могли сохранить новый ID метаданных после синхронизации,
+  // хотя сам объект остался в облаке под прежним ID. Восстанавливаем такой
+  // файл только по достаточно строгому набору признаков внутри аккаунта.
+  if (context) {
+    const { data: legacyRows, error: legacyError } = await supabase
+      .from('material_files')
+      .select('storage_path,mime_type')
+      .eq('material_id', context.materialId)
+      .eq('day_number', context.day)
+      .eq('original_name', context.fileName)
+      .order('created_at', { ascending: false })
+      .limit(5);
+    if (!legacyError) {
+      for (const legacyRow of legacyRows ?? []) {
+        if (!candidates.some((candidate) => candidate.storage_path === legacyRow.storage_path)) {
+          candidates.push(legacyRow);
+        }
+      }
+    }
+  }
 
-  const blob =
-    row.mime_type && data.type !== row.mime_type ? new Blob([data], { type: row.mime_type }) : data;
-  await saveMaterialBlob(id, blob);
-  return blob;
+  for (const candidate of candidates) {
+    const { data, error } = await supabase.storage.from(BUCKET).download(candidate.storage_path);
+    if (error || !data) continue;
+    const mimeType = candidate.mime_type || context?.mimeType;
+    const blob = mimeType && data.type !== mimeType ? new Blob([data], { type: mimeType }) : data;
+    await saveMaterialBlob(id, blob);
+    return blob;
+  }
+  return null;
 }
 
 export async function deleteMaterialFiles(fileIds: string[]) {
