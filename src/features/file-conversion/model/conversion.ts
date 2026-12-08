@@ -19,6 +19,7 @@ export interface ConversionHistoryItem {
   message?: string;
   cloudId?: string;
   outputUrl?: string;
+  provider?: 'cloudconvert' | 'zamzar';
 }
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'svg']);

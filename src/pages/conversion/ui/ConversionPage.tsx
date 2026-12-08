@@ -128,8 +128,18 @@ export function ConversionPage() {
         const job = await startCloudConversion(file, output.value);
         const historyId = `cloud-${job.id}`;
         activeHistoryId = historyId;
-        addHistory({ ...base, id: historyId, cloudId: job.id, status: 'processing' });
-        toast.info('Файл отправлен на сервер конвертации.');
+        addHistory({
+          ...base,
+          id: historyId,
+          cloudId: job.id,
+          status: 'processing',
+          provider: job.provider,
+        });
+        toast.info(
+          job.provider === 'zamzar'
+            ? 'Лимит CloudConvert исчерпан — включён бесплатный резервный сервис.'
+            : 'Файл отправлен на сервер конвертации.',
+        );
         const result = await waitForCloudConversion(job.id);
         if (result.status === 'error') throw new Error(result.error || 'Ошибка конвертации.');
         updateHistory(historyId, { status: 'success', outputUrl: result.outputUrl });
@@ -257,7 +267,8 @@ export function ConversionPage() {
         {file && outputs.find((item) => item.value === outputValue)?.mode === 'server' && (
           <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
             Файл будет загружен в приватное хранилище и обработан сервером. Для PDF-сканов качество
-            DOCX/XLSX зависит от OCR и структуры исходника.
+            DOCX/XLSX зависит от OCR и структуры исходника. При исчерпанном лимите CloudConvert
+            файлы до 1 МБ автоматически отправляются в резервный сервис Zamzar.
           </p>
         )}
       </section>
@@ -324,6 +335,7 @@ function HistoryRow({
         <p className="text-xs text-gray-500">
           {new Date(item.createdAt).toLocaleString('ru-RU')} · {formatFileSize(item.inputSize)}
           {item.outputSize ? ` → ${formatFileSize(item.outputSize)}` : ''}
+          {item.provider === 'zamzar' ? ' · резерв Zamzar' : ''}
         </p>
         {item.message && item.status === 'error' && (
           <p className="mt-1 line-clamp-2 text-xs text-red-300" title={item.message}>

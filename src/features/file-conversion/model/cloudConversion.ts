@@ -51,7 +51,11 @@ export async function startCloudConversion(file: File, outputFormat: string) {
       outputFormat,
       inputSize: file.size,
     });
-    return data as { id: string; status: 'processing' };
+    return data as {
+      id: string;
+      status: 'processing';
+      provider?: 'cloudconvert' | 'zamzar';
+    };
   } catch (error) {
     await supabase.storage.from(bucket).remove([path]);
     throw error;
@@ -89,7 +93,7 @@ export async function loadCloudConversionHistory(): Promise<ConversionHistoryIte
   const { data, error } = await supabase
     .from('conversion_jobs')
     .select(
-      'id,input_name,input_format,output_format,input_size,output_size,status,error_message,output_url,created_at',
+      'id,provider_job_id,input_name,input_format,output_format,input_size,output_size,status,error_message,output_url,created_at',
     )
     .order('created_at', { ascending: false })
     .limit(50);
@@ -105,6 +109,7 @@ export async function loadCloudConversionHistory(): Promise<ConversionHistoryIte
     status: row.status === 'finished' ? 'success' : row.status === 'error' ? 'error' : 'processing',
     message: row.error_message ?? undefined,
     outputUrl: row.output_url ?? undefined,
+    provider: row.provider_job_id?.startsWith('zamzar:') ? 'zamzar' : 'cloudconvert',
     createdAt: row.created_at,
   }));
 }

@@ -5,6 +5,8 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
 };
 const cloudConvertUrl = 'https://api.cloudconvert.com/v2';
+const zamzarUrl = 'https://sandbox.zamzar.com/v1';
+const zamzarFreeMaxBytes = 1_000_000;
 const formatPattern = /^[a-z0-9]{1,12}$/;
 
 function json(body: unknown, status = 200) {
@@ -36,6 +38,23 @@ function providerError(responseStatus: number, payload: { message?: string; code
   return payload.message || 'Ошибка сервера конвертации.';
 }
 
+function isProviderQuotaError(payload: { message?: string; code?: string }) {
+  const details = `${payload.code ?? ''} ${payload.message ?? ''}`.toLowerCase();
+  return details.includes('credit') || details.includes('quota') || details.includes('balance');
+}
+
+function zamzarAuthorization(apiKey: string) {
+  return `Basic ${btoa(`${apiKey}:`)}`;
+}
+
+function zamzarError(payload: { errors?: Array<{ message?: string; code?: number }> }) {
+  const error = payload.errors?.[0];
+  if (error?.code === 23 || error?.code === 24) {
+    return 'Бесплатный лимит резервного конвертера также исчерпан.';
+  }
+  return error?.message || 'Резервный конвертер не смог обработать файл.';
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -44,6 +63,7 @@ Deno.serve(async (request) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const apiKey = Deno.env.get('CLOUDCONVERT_API_KEY');
+  const zamzarApiKey = Deno.env.get('ZAMZAR_API_KEY');
   if (!authorization || !supabaseUrl || !anonKey) return json({ error: 'Unauthorized' }, 401);
   if (!apiKey) return json({ error: 'CLOUDCONVERT_API_KEY is not configured' }, 503);
 
@@ -68,10 +88,17 @@ Deno.serve(async (request) => {
         .single();
       if (!row) return json({ error: 'Job not found' }, 404);
       if (row.provider_job_id) {
-        await fetch(`${cloudConvertUrl}/jobs/${row.provider_job_id}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${apiKey}` },
-        });
+        if (row.provider_job_id.startsWith('zamzar:') && zamzarApiKey) {
+          await fetch(`${zamzarUrl}/jobs/${row.provider_job_id.slice(7)}`, {
+            method: 'DELETE',
+            headers: { Authorization: zamzarAuthorization(zamzarApiKey) },
+          });
+        } else {
+          await fetch(`${cloudConvertUrl}/jobs/${row.provider_job_id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${apiKey}` },
+          });
+        }
       }
       const paths = [row.input_storage_path, row.output_storage_path].filter(Boolean) as string[];
       if (paths.length) await supabase.storage.from('conversion-files').remove(paths);
@@ -99,28 +126,72 @@ Deno.serve(async (request) => {
         return json({ id: row.id, status: 'finished', outputUrl: signedOutput.signedUrl });
       }
 
-      const response = await fetch(`${cloudConvertUrl}/jobs/${row.provider_job_id}`, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-      });
-      const payload = await response.json();
-      if (!response.ok)
-        return json({ error: providerError(response.status, payload) }, response.status);
-      const job = payload.data;
-      const exportTask = job.tasks?.find(
-        (task: { operation: string }) => task.operation === 'export/url',
-      );
-      const convertTask = job.tasks?.find(
-        (task: { operation: string }) => task.operation === 'convert',
-      );
-      const output = exportTask?.result?.files?.[0];
-      let status =
-        job.status === 'finished' ? 'finished' : job.status === 'error' ? 'error' : 'processing';
-      const errorMessage = status === 'error' ? convertTask?.message || 'Ошибка конвертации' : null;
+      const isZamzar = row.provider_job_id.startsWith('zamzar:');
+      let output: { url?: string; size?: number } | null = null;
+      let zamzarFileIds: number[] = [];
+      let status: 'processing' | 'finished' | 'error' = 'processing';
+      let errorMessage: string | null = null;
+      if (isZamzar) {
+        if (!zamzarApiKey) return json({ error: 'Резервный конвертер не настроен.' }, 503);
+        const jobId = row.provider_job_id.slice(7);
+        const response = await fetch(`${zamzarUrl}/jobs/${jobId}`, {
+          headers: { Authorization: zamzarAuthorization(zamzarApiKey) },
+        });
+        const payload = await response.json();
+        if (!response.ok) return json({ error: zamzarError(payload) }, response.status);
+        status =
+          payload.status === 'successful'
+            ? 'finished'
+            : payload.status === 'failed' || payload.status === 'cancelled'
+              ? 'error'
+              : 'processing';
+        errorMessage = status === 'error' ? payload.failure?.message || 'Ошибка конвертации' : null;
+        const target = payload.target_files?.[0];
+        if (status === 'finished' && target?.id) {
+          zamzarFileIds = [payload.source_file?.id, target.id].filter(
+            (id): id is number => Number.isInteger(id),
+          );
+          output = {
+            url: `${zamzarUrl}/files/${target.id}/content`,
+            size: Number(target.size) || undefined,
+          };
+        }
+      } else {
+        const response = await fetch(`${cloudConvertUrl}/jobs/${row.provider_job_id}`, {
+          headers: { Authorization: `Bearer ${apiKey}` },
+        });
+        const payload = await response.json();
+        if (!response.ok)
+          return json({ error: providerError(response.status, payload) }, response.status);
+        const job = payload.data;
+        const exportTask = job.tasks?.find(
+          (task: { operation: string }) => task.operation === 'export/url',
+        );
+        const convertTask = job.tasks?.find(
+          (task: { operation: string }) => task.operation === 'convert',
+        );
+        output = exportTask?.result?.files?.[0] ?? null;
+        status =
+          job.status === 'finished' ? 'finished' : job.status === 'error' ? 'error' : 'processing';
+        errorMessage = status === 'error' ? convertTask?.message || 'Ошибка конвертации' : null;
+      }
       let outputStoragePath: string | null = null;
       let outputUrl: string | null = null;
 
       if (status === 'finished' && output?.url) {
-        const resultResponse = await fetch(output.url);
+        let resultResponse = await fetch(
+          output.url,
+          isZamzar && zamzarApiKey
+            ? {
+                headers: { Authorization: zamzarAuthorization(zamzarApiKey) },
+                redirect: 'manual',
+              }
+            : undefined,
+        );
+        if (isZamzar && resultResponse.status >= 300 && resultResponse.status < 400) {
+          const location = resultResponse.headers.get('location');
+          if (location) resultResponse = await fetch(location);
+        }
         if (!resultResponse.ok) return json({ error: 'Cannot download converted file' }, 502);
         const resultBlob = await resultResponse.blob();
         outputStoragePath = `${user.id}/${row.id}/result.${row.output_format}`;
@@ -147,6 +218,16 @@ Deno.serve(async (request) => {
           .createSignedUrl(outputStoragePath, 3600);
         outputUrl = signedOutput?.signedUrl ?? null;
         await supabase.storage.from('conversion-files').remove([row.input_storage_path]);
+        if (isZamzar && zamzarApiKey) {
+          await Promise.all(
+            zamzarFileIds.map((fileId) =>
+              fetch(`${zamzarUrl}/files/${fileId}`, {
+                method: 'DELETE',
+                headers: { Authorization: zamzarAuthorization(zamzarApiKey) },
+              }),
+            ),
+          );
+        }
       }
       await supabase
         .from('conversion_jobs')
@@ -222,16 +303,58 @@ Deno.serve(async (request) => {
     });
     const payload = await response.json();
     if (!response.ok) {
+      if (isProviderQuotaError(payload) && zamzarApiKey && inputSize <= zamzarFreeMaxBytes) {
+        const zamzarBody = new URLSearchParams({
+          source_file: signed.signedUrl,
+          source_format: inputFormat,
+          target_format: outputFormat,
+        });
+        const fallbackResponse = await fetch(`${zamzarUrl}/jobs`, {
+          method: 'POST',
+          headers: {
+            Authorization: zamzarAuthorization(zamzarApiKey),
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: zamzarBody,
+        });
+        const fallbackPayload = await fallbackResponse.json();
+        if (fallbackResponse.ok && fallbackPayload.id) {
+          await supabase
+            .from('conversion_jobs')
+            .update({
+              provider_job_id: `zamzar:${fallbackPayload.id}`,
+              status: 'processing',
+              error_message: null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', created.id);
+          return json({ id: created.id, status: 'processing', provider: 'zamzar' });
+        }
+        const fallbackMessage = zamzarError(fallbackPayload);
+        await supabase
+          .from('conversion_jobs')
+          .update({
+            status: 'error',
+            error_message: fallbackMessage,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', created.id);
+        return json({ error: fallbackMessage }, fallbackResponse.status);
+      }
       const message = providerError(response.status, payload);
+      const fallbackHint =
+        isProviderQuotaError(payload) && zamzarApiKey && inputSize > zamzarFreeMaxBytes
+          ? ' Резервный бесплатный сервис принимает файлы только до 1 МБ.'
+          : '';
       await supabase
         .from('conversion_jobs')
         .update({
           status: 'error',
-          error_message: message,
+          error_message: `${message}${fallbackHint}`,
           updated_at: new Date().toISOString(),
         })
         .eq('id', created.id);
-      return json({ error: message }, response.status);
+      return json({ error: `${message}${fallbackHint}` }, response.status);
     }
     await supabase
       .from('conversion_jobs')
@@ -241,7 +364,7 @@ Deno.serve(async (request) => {
         updated_at: new Date().toISOString(),
       })
       .eq('id', created.id);
-    return json({ id: created.id, status: 'processing' });
+    return json({ id: created.id, status: 'processing', provider: 'cloudconvert' });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : 'Unexpected error' }, 500);
   }
