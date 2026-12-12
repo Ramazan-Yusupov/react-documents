@@ -389,8 +389,8 @@ export function SettingsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Typography align="start" tone="muted" className="text-sm">
                 {cloudBackups.length} из 10 копий ·{' '}
-                {formatBytes(cloudBackups.reduce((total, backup) => total + backup.sizeBytes, 0))}{' '}
-                из 1 ГБ
+                {formatBytes(cloudBackups.reduce((total, backup) => total + backup.sizeBytes, 0))} ·
+                входит в общий лимит аккаунта
               </Typography>
               <Button
                 size="sm"

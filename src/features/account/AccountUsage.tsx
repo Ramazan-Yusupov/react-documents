@@ -5,6 +5,8 @@ import { FaRotate } from 'react-icons/fa6';
 
 interface Usage {
   materialBytes: number;
+  backupBytes?: number;
+  storageBytes?: number;
   materialLimitBytes: number;
   maxFileSizeBytes: number;
   monthlyConversions: number;
@@ -30,15 +32,16 @@ export function AccountUsage() {
 
   if (!usage && loading) return null;
   if (!usage) return null;
+  const storageBytes = usage.storageBytes ?? usage.materialBytes;
 
   return (
     <Card title="Лимиты аккаунта">
       <div className="grid gap-5">
         <UsageProgress
-          label="Хранилище материалов"
-          value={usage.materialBytes}
+          label="Облачное хранилище"
+          value={storageBytes}
           limit={usage.materialLimitBytes}
-          valueLabel={`${formatBytes(usage.materialBytes)} из ${formatBytes(usage.materialLimitBytes)}`}
+          valueLabel={`${formatBytes(storageBytes)} из ${formatBytes(usage.materialLimitBytes)}`}
         />
         <UsageProgress
           label="Серверные конвертации за месяц"
@@ -70,6 +73,7 @@ function UsageProgress({
 }) {
   const percentage = limit > 0 ? Math.min(100, (value / limit) * 100) : 100;
   const warning = percentage >= 80;
+  const critical = percentage >= 90;
   return (
     <div>
       <div className="mb-2 flex items-center justify-between gap-3 text-sm">
@@ -85,7 +89,11 @@ function UsageProgress({
         />
       </div>
       {warning && percentage < 100 && (
-        <p className="mt-2 text-xs text-amber-300">Использовано больше 80% доступного лимита.</p>
+        <p className={`mt-2 text-xs ${critical ? 'text-orange-300' : 'text-amber-300'}`}>
+          {critical
+            ? 'Хранилище заполнено больше чем на 90%. Удалите ненужные файлы или сохраните резервную копию на устройство.'
+            : 'Использовано больше 80% доступного лимита.'}
+        </p>
       )}
       {percentage >= 100 && <p className="mt-2 text-xs text-red-400">Лимит исчерпан.</p>}
     </div>

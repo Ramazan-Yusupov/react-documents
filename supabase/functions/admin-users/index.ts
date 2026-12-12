@@ -197,7 +197,7 @@ Deno.serve(async (request) => {
           bannedUntil: roleMap.get(user.id)?.banned_until ?? null,
           banReason: roleMap.get(user.id)?.ban_reason ?? null,
           materialStorageLimitBytes:
-            quotaMap.get(user.id)?.material_storage_limit_bytes ?? 1_073_741_824,
+            quotaMap.get(user.id)?.material_storage_limit_bytes ?? 104_857_600,
           maxFileSizeBytes: quotaMap.get(user.id)?.max_file_size_bytes ?? 52_428_800,
           monthlyConversionLimit: quotaMap.get(user.id)?.monthly_conversion_limit ?? 20,
         })),
