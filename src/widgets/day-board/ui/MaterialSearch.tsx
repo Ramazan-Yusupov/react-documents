@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   FaCalendarDay,
   FaFile,
@@ -19,6 +19,11 @@ import {
 } from '@/entities/plan';
 import { useProgressStore } from '@/entities/progress';
 import { revealSuperadminNavigation } from '@/features/admin';
+import {
+  ensureLocalMaterialFilesIndexed,
+  searchMaterialFileText,
+  type FileTextSearchMatch,
+} from '@/features/material-files';
 import { PAGES } from '@/shared/config';
 import { addDays, formatShortDate, parseISODate } from '@/shared/lib';
 import { IconButton, Input, toast } from '@/shared/ui';
@@ -32,6 +37,8 @@ interface MaterialSearchProps {
   onClose: () => void;
 }
 
+const EMPTY_FILE_TEXT_MATCHES = new Map<string, FileTextSearchMatch>();
+
 type SearchResult =
   | { type: 'day'; day: number; date: string; planDay: PlanDay }
   | { type: 'group'; day: number; group: PlanGroup }
@@ -41,7 +48,7 @@ type SearchResult =
       material: PlanTask;
       groupTitle?: string;
       titleMatches: boolean;
-      matchingFiles: MaterialFile[];
+      matchingFiles: Array<{ file: MaterialFile; contentMatch?: FileTextSearchMatch }>;
     }
   | { type: 'widget'; day: number; widget: PlanWidget; text: string };
 
@@ -58,6 +65,47 @@ export function MaterialSearch({
   const calendarStartDate = usePlanStore((state) => state.calendarStartDate) ?? activityStartDate;
   const normalizedQuery = query.trim().toLocaleLowerCase('ru-RU');
   const dateMatcher = useMemo(() => createDateMatcher(normalizedQuery), [normalizedQuery]);
+  const [fileTextMatches, setFileTextMatches] = useState<Map<string, FileTextSearchMatch>>(
+    () => new Map(),
+  );
+  const [fileTextMatchesQuery, setFileTextMatchesQuery] = useState('');
+  const [fileSearchPending, setFileSearchPending] = useState(false);
+  const allFiles = useMemo(
+    () =>
+      template.days.flatMap((templateDay) => {
+        const day = dayOverrides[String(templateDay.day)] ?? templateDay;
+        return day.tasks.flatMap((material) => material.files ?? []);
+      }),
+    [dayOverrides, template.days],
+  );
+
+  useEffect(() => {
+    if (!active || !normalizedQuery) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setFileSearchPending(true);
+      void ensureLocalMaterialFilesIndexed(allFiles)
+        .then(() => searchMaterialFileText(query, allFiles))
+        .then((matches) => {
+          if (!cancelled) {
+            setFileTextMatches(matches);
+            setFileTextMatchesQuery(normalizedQuery);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setFileSearchPending(false);
+        });
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [active, allFiles, normalizedQuery, query]);
+
+  const currentFileTextMatches =
+    fileTextMatchesQuery === normalizedQuery ? fileTextMatches : EMPTY_FILE_TEXT_MATCHES;
 
   const revealAdmin = () => {
     const possibleCode = query.trim();
@@ -83,9 +131,11 @@ export function MaterialSearch({
         .map((group) => ({ type: 'group' as const, day: day.day, group }));
       const materialResults = day.tasks.flatMap((material) => {
         const titleMatches = material.title.toLocaleLowerCase('ru-RU').includes(normalizedQuery);
-        const matchingFiles = (material.files ?? []).filter((file) =>
-          file.name.toLocaleLowerCase('ru-RU').includes(normalizedQuery),
-        );
+        const matchingFiles = (material.files ?? []).flatMap((file) => {
+          const nameMatches = file.name.toLocaleLowerCase('ru-RU').includes(normalizedQuery);
+          const contentMatch = currentFileTextMatches.get(file.id);
+          return nameMatches || contentMatch ? [{ file, contentMatch }] : [];
+        });
 
         if (!titleMatches && matchingFiles.length === 0) return [];
 
@@ -123,7 +173,14 @@ export function MaterialSearch({
       : [];
 
     return [...contentResults, ...dateResults];
-  }, [calendarStartDate, dateMatcher, dayOverrides, normalizedQuery, template.days]);
+  }, [
+    calendarStartDate,
+    currentFileTextMatches,
+    dateMatcher,
+    dayOverrides,
+    normalizedQuery,
+    template.days,
+  ]);
 
   return (
     <>
@@ -158,7 +215,9 @@ export function MaterialSearch({
             <SearchMessage>Введите текст для поиска по всем дням.</SearchMessage>
           )}
           {normalizedQuery && results.length === 0 && (
-            <SearchMessage>Совпадений не найдено.</SearchMessage>
+            <SearchMessage>
+              {fileSearchPending ? 'Распознаём текст файлов…' : 'Совпадений не найдено.'}
+            </SearchMessage>
           )}
 
           {results.length > 0 && (
@@ -243,7 +302,7 @@ export function MaterialSearch({
                     )}
                     {result.matchingFiles.length > 0 && (
                       <div className="mt-2 grid gap-1">
-                        {result.matchingFiles.map((file) => (
+                        {result.matchingFiles.map(({ file, contentMatch }) => (
                           <Link
                             key={file.id}
                             to={`${PAGES.MATERIAL(result.day, result.material.id)}?file=${encodeURIComponent(file.id)}&highlight=1`}
@@ -251,7 +310,14 @@ export function MaterialSearch({
                             className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-gray-400 transition hover:bg-yellow-400/10 hover:text-yellow-200"
                           >
                             <FaFile className="shrink-0" size={11} />
-                            <span className="truncate">{file.name}</span>
+                            <span className="min-w-0">
+                              <span className="block truncate">{file.name}</span>
+                              {contentMatch && (
+                                <span className="mt-0.5 line-clamp-2 block text-[11px] text-blue-300">
+                                  Найдено в тексте: {contentMatch.snippet}
+                                </span>
+                              )}
+                            </span>
                           </Link>
                         ))}
                       </div>

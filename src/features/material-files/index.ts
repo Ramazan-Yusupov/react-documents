@@ -12,6 +12,12 @@ export {
 export type { ConvertedFilePreview } from './model/previewConverters';
 export { readMaterialFile, saveMaterialBlob, saveMaterialFile } from './model/storage';
 export {
+  ensureLocalMaterialFilesIndexed,
+  indexMaterialFileText,
+  searchMaterialFileText,
+} from './model/textExtraction';
+export type { FileTextSearchMatch } from './model/textExtraction';
+export {
   deleteMaterialFiles,
   recoverMaterialFile,
   syncMaterialFiles,

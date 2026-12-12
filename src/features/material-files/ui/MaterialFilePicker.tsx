@@ -5,6 +5,7 @@ import { usePlanStore, type MaterialFile } from '@/entities/plan';
 import { supabase } from '@/shared/config/supabase';
 import { Button, IconButton, toast } from '@/shared/ui';
 import { createContentIdentity, normalizeFileName } from '../model/fileIdentity';
+import { indexMaterialFileText } from '../model/textExtraction';
 import {
   ACCOUNT_MAX_FILES_PER_MATERIAL,
   ACCOUNT_MAX_FILE_SIZE_BYTES,
@@ -97,6 +98,7 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
 
         const id = crypto.randomUUID();
         await saveMaterialFile(id, file);
+        void indexMaterialFileText(id, file, file.name).catch(() => undefined);
         metadata.push({
           id,
           name: file.name,
@@ -148,10 +150,7 @@ export function MaterialFilePicker({ files, onChange }: MaterialFilePickerProps)
         <span className="text-xs text-gray-400">
           Перетащите сюда или выберите на компьютере · до{' '}
           {isGuest ? GUEST_MAX_FILES_PER_MATERIAL : ACCOUNT_MAX_FILES_PER_MATERIAL} файлов · до{' '}
-          {formatFileSize(
-            isGuest ? GUEST_MAX_FILE_SIZE_BYTES : ACCOUNT_MAX_FILE_SIZE_BYTES,
-          )}{' '}
-          каждый
+          {formatFileSize(isGuest ? GUEST_MAX_FILE_SIZE_BYTES : ACCOUNT_MAX_FILE_SIZE_BYTES)} каждый
         </span>
         <input className="sr-only" type="file" multiple onChange={handleInput} />
       </label>

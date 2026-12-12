@@ -3,6 +3,7 @@ import { supabase } from '@/shared/config/supabase';
 
 import {
   readLocalMaterialFile,
+  readLocalFileSearchIndex,
   saveMaterialBlob,
   type CloudMaterialFileContext,
 } from './storage';
@@ -217,6 +218,7 @@ async function uploadFiles(userId: string, contexts: FileContext[]) {
     if (uploaded.has(file.id)) continue;
     const blob = await readLocalMaterialFile(file.id);
     if (!blob) continue;
+    const searchIndex = await readLocalFileSearchIndex(file.id);
 
     const storagePath = `${userId}/${file.id}/${safeFileName(file.name)}`;
     const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, blob, {
@@ -235,8 +237,14 @@ async function uploadFiles(userId: string, contexts: FileContext[]) {
       size_bytes: file.size,
       checksum_sha256: file.checksum ?? null,
       storage_path: storagePath,
-      conversion_status: 'pending',
-      metadata: { localCreatedAt: file.createdAt },
+      extracted_text: searchIndex?.text ?? null,
+      conversion_status: searchIndex ? 'ready' : 'pending',
+      metadata: {
+        localCreatedAt: file.createdAt,
+        extractionMethod: searchIndex?.method ?? null,
+        extractedPageCount: searchIndex?.pageCount ?? null,
+        textIndexedAt: searchIndex?.indexedAt ?? null,
+      },
     });
     if (metadataError) {
       await supabase.storage.from(BUCKET).remove([storagePath]);
