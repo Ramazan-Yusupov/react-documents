@@ -7,6 +7,12 @@ import {
   saveMaterialBlob,
   type CloudMaterialFileContext,
 } from './storage';
+import {
+  abortMaterialFilePrimaryS3Upload,
+  deleteMaterialFileFromPrimaryS3,
+  downloadMaterialFileFromPrimaryS3,
+  uploadMaterialFileToPrimaryS3,
+} from './s3Storage';
 
 const BUCKET = 'material-files';
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
@@ -69,16 +75,25 @@ export async function recoverMaterialFile(
   const userId = await getCurrentUserId();
   if (!userId || !supabase) return { cloud: false, warning: null };
 
-  const storagePath = `${userId}/${metadata.id}/${safeFileName(metadata.name)}`;
+  let storagePath = `${userId}/${metadata.id}/${safeFileName(metadata.name)}`;
   const mimeType = source.type || metadata.type || 'application/octet-stream';
-  const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, source, {
-    contentType: mimeType,
-    upsert: true,
-  });
-  if (uploadError) {
+  let storageProvider: 'supabase' | 's3_primary' = 'supabase';
+  try {
+    const s3Upload = await uploadMaterialFileToPrimaryS3(metadata.id, metadata.name, source);
+    if (s3Upload) {
+      storagePath = s3Upload.storagePath;
+      storageProvider = 's3_primary';
+    } else {
+      const { error } = await supabase.storage.from(BUCKET).upload(storagePath, source, {
+        contentType: mimeType,
+        upsert: true,
+      });
+      if (error) throw error;
+    }
+  } catch (error) {
     return {
       cloud: false,
-      warning: `Локальная копия сохранена, но облако недоступно: ${uploadError.message}`,
+      warning: `Локальная копия сохранена, но облако недоступно: ${error instanceof Error ? error.message : 'ошибка загрузки'}`,
     };
   }
 
@@ -92,6 +107,7 @@ export async function recoverMaterialFile(
     size_bytes: source.size,
     checksum_sha256: checksum ?? metadata.checksum ?? null,
     storage_path: storagePath,
+    storage_provider: storageProvider,
     conversion_status: 'pending',
     metadata: {
       localCreatedAt: metadata.createdAt,
@@ -99,6 +115,11 @@ export async function recoverMaterialFile(
     },
   });
   if (metadataError) {
+    if (storageProvider === 's3_primary') {
+      await abortMaterialFilePrimaryS3Upload(metadata.id, storagePath).catch(() => undefined);
+    } else {
+      await supabase.storage.from(BUCKET).remove([storagePath]);
+    }
     return {
       cloud: false,
       warning: `Файл загружен, но метаданные не восстановлены: ${metadataError.message}`,
@@ -115,20 +136,24 @@ export async function downloadCloudMaterialFile(
 
   const { data: exactRow, error: rowError } = await supabase
     .from('material_files')
-    .select('storage_path,mime_type')
+    .select('storage_path,storage_provider,mime_type')
     .eq('id', id)
     .maybeSingle();
 
   if (rowError) return null;
 
-  const candidates: Array<{ storage_path: string; mime_type: string }> = exactRow ? [exactRow] : [];
+  const candidates: Array<{
+    storage_path: string;
+    storage_provider: 'supabase' | 's3_primary';
+    mime_type: string;
+  }> = exactRow ? [exactRow] : [];
   // Старые планы могли сохранить новый ID метаданных после синхронизации,
   // хотя сам объект остался в облаке под прежним ID. Восстанавливаем такой
   // файл только по достаточно строгому набору признаков внутри аккаунта.
   if (context) {
     const { data: legacyRows, error: legacyError } = await supabase
       .from('material_files')
-      .select('storage_path,mime_type')
+      .select('storage_path,storage_provider,mime_type')
       .eq('material_id', context.materialId)
       .eq('day_number', context.day)
       .eq('original_name', context.fileName)
@@ -144,6 +169,14 @@ export async function downloadCloudMaterialFile(
   }
 
   for (const candidate of candidates) {
+    if (candidate.storage_provider === 's3_primary') {
+      const data = await downloadMaterialFileFromPrimaryS3(id);
+      if (!data) continue;
+      const mimeType = candidate.mime_type || context?.mimeType;
+      const blob = mimeType && data.type !== mimeType ? new Blob([data], { type: mimeType }) : data;
+      await saveMaterialBlob(id, blob);
+      return blob;
+    }
     const { data, error } = await supabase.storage.from(BUCKET).download(candidate.storage_path);
     if (error || !data) continue;
     const mimeType = candidate.mime_type || context?.mimeType;
@@ -166,19 +199,33 @@ export async function deleteMaterialFiles(fileIds: string[]) {
   if (!uniqueIds.length) return;
 
   if (supabase) {
-    const rows: Array<{ id: string; storage_path: string; preview_storage_path: string | null }> =
-      [];
+    const rows: Array<{
+      id: string;
+      storage_path: string;
+      storage_provider: 'supabase' | 's3_primary';
+      preview_storage_path: string | null;
+    }> = [];
     for (let index = 0; index < uniqueIds.length; index += 100) {
       const { data, error } = await supabase
         .from('material_files')
-        .select('id,storage_path,preview_storage_path')
+        .select('id,storage_path,storage_provider,preview_storage_path')
         .in('id', uniqueIds.slice(index, index + 100));
       if (error) throw new Error(error.message);
       rows.push(...(data ?? []));
     }
 
-    const paths = rows.flatMap((row) =>
-      [row.storage_path, row.preview_storage_path].filter((path): path is string => Boolean(path)),
+    const paths = rows
+      .filter((row) => row.storage_provider === 'supabase')
+      .flatMap((row) =>
+        [row.storage_path, row.preview_storage_path].filter((path): path is string =>
+          Boolean(path),
+        ),
+      );
+
+    await Promise.all(
+      rows
+        .filter((row) => row.storage_provider === 's3_primary')
+        .map((row) => deleteMaterialFileFromPrimaryS3(row.id)),
     );
 
     for (let index = 0; index < paths.length; index += 100) {
@@ -220,12 +267,19 @@ async function uploadFiles(userId: string, contexts: FileContext[]) {
     if (!blob) continue;
     const searchIndex = await readLocalFileSearchIndex(file.id);
 
-    const storagePath = `${userId}/${file.id}/${safeFileName(file.name)}`;
-    const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, blob, {
-      contentType: file.type || 'application/octet-stream',
-      upsert: true,
-    });
-    if (uploadError) throw new Error(uploadError.message);
+    let storagePath = `${userId}/${file.id}/${safeFileName(file.name)}`;
+    let storageProvider: 'supabase' | 's3_primary' = 'supabase';
+    const s3Upload = await uploadMaterialFileToPrimaryS3(file.id, file.name, blob);
+    if (s3Upload) {
+      storagePath = s3Upload.storagePath;
+      storageProvider = 's3_primary';
+    } else {
+      const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, blob, {
+        contentType: file.type || 'application/octet-stream',
+        upsert: true,
+      });
+      if (uploadError) throw new Error(uploadError.message);
+    }
 
     const { error: metadataError } = await supabase.from('material_files').upsert({
       id: file.id,
@@ -237,6 +291,7 @@ async function uploadFiles(userId: string, contexts: FileContext[]) {
       size_bytes: file.size,
       checksum_sha256: file.checksum ?? null,
       storage_path: storagePath,
+      storage_provider: storageProvider,
       extracted_text: searchIndex?.text ?? null,
       conversion_status:
         searchIndex?.method === 'unsupported' ? 'unsupported' : searchIndex ? 'ready' : 'pending',
@@ -248,7 +303,9 @@ async function uploadFiles(userId: string, contexts: FileContext[]) {
       },
     });
     if (metadataError) {
-      await supabase.storage.from(BUCKET).remove([storagePath]);
+      if (storageProvider === 's3_primary')
+        await abortMaterialFilePrimaryS3Upload(file.id, storagePath);
+      else await supabase.storage.from(BUCKET).remove([storagePath]);
       throw new Error(metadataError.message);
     }
   }

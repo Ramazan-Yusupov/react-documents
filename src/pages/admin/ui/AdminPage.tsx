@@ -704,12 +704,7 @@ function UserRow({
             Открыть журнал
           </Button>
           {actorRole === 'superadmin' && !protectedUser && (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<FaFolderOpen />}
-              onClick={() => onFiles(user)}
-            >
+            <Button size="sm" variant="ghost" icon={<FaFolderOpen />} onClick={() => onFiles(user)}>
               Просмотреть материалы
             </Button>
           )}
@@ -749,15 +744,17 @@ function QuotaEditor({
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
-  const [storageGb, setStorageGb] = useState(user.materialStorageLimitBytes / 1024 ** 3);
+  const [storageMb, setStorageMb] = useState(
+    Number((user.materialStorageLimitBytes / 1024 ** 2).toFixed(2)),
+  );
   const [maxFileMb, setMaxFileMb] = useState(user.maxFileSizeBytes / 1024 ** 2);
   const [conversions, setConversions] = useState(user.monthlyConversionLimit);
 
   const save = async () => {
-    const materialStorageLimitBytes = Math.round(storageGb * 1024 ** 3);
+    const materialStorageLimitBytes = Math.round(storageMb * 1024 ** 2);
     const maxFileSizeBytes = Math.round(maxFileMb * 1024 ** 2);
-    if (storageGb < 0.05 || storageGb > 1024) {
-      toast.error('Хранилище: от 0,05 до 1024 ГБ.');
+    if (storageMb < 50 || storageMb > 1_048_576) {
+      toast.error('Хранилище: от 50 до 1 048 576 МБ.');
       return;
     }
     if (maxFileMb < 1 || maxFileMb > 500 || maxFileSizeBytes > materialStorageLimitBytes) {
@@ -788,13 +785,14 @@ function QuotaEditor({
       <Modal open={open} onClose={() => setOpen(false)} title={`Лимиты: ${user.email}`}>
         <div className="grid gap-4">
           <Input
-            label="Хранилище материалов, ГБ"
+            label="Лимит хранилища, МБ"
+            hint="Например: 100, 300 или 600 МБ"
             type="number"
-            min="0.05"
-            max="1024"
-            step="0.05"
-            value={storageGb}
-            onChange={(event) => setStorageGb(Number(event.target.value))}
+            min="50"
+            max="1048576"
+            step="1"
+            value={storageMb}
+            onChange={(event) => setStorageMb(Number(event.target.value))}
           />
           <Input
             label="Максимальный размер файла, МБ"

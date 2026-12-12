@@ -97,3 +97,28 @@ it('не перезаписывает облачную копию очередь
   expect(useProgressStore.getState().completed['stale-local-task']).toBeUndefined();
   expect(sessionStorage.getItem('planer-pending-v1:account-a')).toBeNull();
 });
+
+it('повторяет свежее незавершённое изменение после обновления страницы', async () => {
+  const cloud = snapshot();
+  cloud.progress.completed = { 'cloud-task': '2026-12-05T20:00:00.000Z' };
+  const pending = snapshot();
+  pending.progress.completed = { 'recent-local-task': '2026-12-05T21:00:00.000Z' };
+  db.from().insert({ revision: 'cloud-revision', payload: cloud });
+  sessionStorage.setItem(
+    'planer-pending-v1:account-a',
+    JSON.stringify([
+      {
+        base: 'old-revision',
+        revision: 'local-revision',
+        payload: pending,
+        queuedAt: Date.now(),
+      },
+    ]),
+  );
+
+  render(<AccountWorkspace>План</AccountWorkspace>);
+  await screen.findByText('План');
+  await waitFor(() => expect(sessionStorage.getItem('planer-pending-v1:account-a')).toBeNull());
+
+  expect(useProgressStore.getState().completed['recent-local-task']).toBeTruthy();
+});

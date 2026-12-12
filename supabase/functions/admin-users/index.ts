@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { AwsClient } from 'npm:aws4fetch@1.0.20';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -10,6 +11,28 @@ function json(body: unknown, status = 200) {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
+}
+
+function primaryS3Client() {
+  const rawEndpoint = Deno.env.get('STORAGE_S3_ENDPOINT');
+  const region = Deno.env.get('STORAGE_S3_REGION');
+  const accessKeyId = Deno.env.get('STORAGE_S3_ACCESS_KEY_ID');
+  const secretAccessKey = Deno.env.get('STORAGE_S3_SECRET_ACCESS_KEY');
+  const bucket = Deno.env.get('STORAGE_S3_BUCKET');
+  if (!rawEndpoint || !region || !accessKeyId || !secretAccessKey || !bucket) return null;
+  return {
+    aws: new AwsClient({ accessKeyId, secretAccessKey, service: 's3', region }),
+    endpoint: rawEndpoint.replace(/\/$/, '').startsWith('http')
+      ? rawEndpoint.replace(/\/$/, '')
+      : `https://${rawEndpoint.replace(/\/$/, '')}`,
+    bucket,
+  };
+}
+
+function primaryS3ObjectUrl(config: NonNullable<ReturnType<typeof primaryS3Client>>, path: string) {
+  return new URL(
+    `${config.endpoint}/${config.bucket}/${path.split('/').map(encodeURIComponent).join('/')}`,
+  );
 }
 
 const encoder = new TextEncoder();
@@ -264,17 +287,22 @@ Deno.serve(async (request) => {
     const targetEmail = targetAuth.user?.email ?? null;
 
     if (action === 'list-material-files') {
-      const reason = String(body.reason || '').trim().slice(0, 500);
+      const reason = String(body.reason || '')
+        .trim()
+        .slice(0, 500);
       if (reason.length < 5) return json({ error: 'Укажите причину просмотра файлов.' }, 400);
       const page = Math.max(1, Number(body.page) || 1);
       const perPage = Math.min(200, Math.max(1, Number(body.perPage) || 100));
       const from = (page - 1) * perPage;
-      const { data: rows, error, count } = await admin
+      const {
+        data: rows,
+        error,
+        count,
+      } = await admin
         .from('material_files')
-        .select(
-          'id,material_id,day_number,original_name,mime_type,size_bytes,created_at',
-          { count: 'exact' },
-        )
+        .select('id,material_id,day_number,original_name,mime_type,size_bytes,created_at', {
+          count: 'exact',
+        })
         .eq('user_id', targetUserId)
         .order('created_at', { ascending: false })
         .range(from, from + perPage - 1);
@@ -362,25 +390,48 @@ Deno.serve(async (request) => {
     }
 
     if (action === 'material-file-url') {
-      const reason = String(body.reason || '').trim().slice(0, 500);
+      const reason = String(body.reason || '')
+        .trim()
+        .slice(0, 500);
       if (reason.length < 5) return json({ error: 'Укажите причину просмотра файла.' }, 400);
       const fileId = String(body.fileId || '');
       if (!fileId) return json({ error: 'Файл не указан.' }, 400);
       const { data: file, error: fileError } = await admin
         .from('material_files')
-        .select('id,original_name,mime_type,size_bytes,storage_path,material_id,day_number')
+        .select(
+          'id,original_name,mime_type,size_bytes,storage_path,storage_provider,material_id,day_number',
+        )
         .eq('id', fileId)
         .eq('user_id', targetUserId)
         .maybeSingle();
       if (fileError) return json({ error: fileError.message }, 400);
       if (!file) return json({ error: 'Файл не найден или уже удалён.' }, 404);
       const download = body.download === true;
-      const storage = admin.storage.from('material-files');
-      const { data: signed, error: signedError } = download
-        ? await storage.createSignedUrl(file.storage_path, 120, { download: file.original_name })
-        : await storage.createSignedUrl(file.storage_path, 120);
-      if (signedError || !signed?.signedUrl)
-        return json({ error: signedError?.message || 'Не удалось открыть файл.' }, 400);
+      let signedUrl: string;
+      if (file.storage_provider === 's3_primary') {
+        const config = primaryS3Client();
+        if (!config) return json({ error: 'Основное S3-хранилище не настроено.' }, 503);
+        const objectUrl = primaryS3ObjectUrl(config, file.storage_path);
+        objectUrl.searchParams.set('X-Amz-Expires', '120');
+        if (download)
+          objectUrl.searchParams.set(
+            'response-content-disposition',
+            `attachment; filename*=UTF-8''${encodeURIComponent(file.original_name)}`,
+          );
+        const signed = await config.aws.sign(objectUrl, {
+          method: 'GET',
+          aws: { signQuery: true },
+        });
+        signedUrl = signed.url;
+      } else {
+        const storage = admin.storage.from('material-files');
+        const { data: signed, error: signedError } = download
+          ? await storage.createSignedUrl(file.storage_path, 120, { download: file.original_name })
+          : await storage.createSignedUrl(file.storage_path, 120);
+        if (signedError || !signed?.signedUrl)
+          return json({ error: signedError?.message || 'Не удалось открыть файл.' }, 400);
+        signedUrl = signed.signedUrl;
+      }
       await writeAudit(
         download ? 'admin.user_file_downloaded' : 'admin.user_file_viewed',
         targetUserId,
@@ -396,7 +447,7 @@ Deno.serve(async (request) => {
           day_number: file.day_number,
         },
       );
-      return json({ url: signed.signedUrl, expiresIn: 120 });
+      return json({ url: signedUrl, expiresIn: 120 });
     }
 
     if (action === 'set-quotas') {
@@ -515,20 +566,31 @@ Deno.serve(async (request) => {
         return json({ error: 'Только SUPERADMIN удаляет аккаунты.' }, 403);
       const materialRows = await admin
         .from('material_files')
-        .select('storage_path,preview_storage_path')
+        .select('storage_path,storage_provider,preview_storage_path')
         .eq('user_id', targetUserId);
       const conversionRows = await admin
         .from('conversion_jobs')
         .select('input_storage_path,output_storage_path')
         .eq('user_id', targetUserId);
-      const materialPaths = (materialRows.data ?? []).flatMap(
-        (row) => [row.storage_path, row.preview_storage_path].filter(Boolean) as string[],
-      );
+      const materialPaths = (materialRows.data ?? [])
+        .filter((row) => row.storage_provider !== 's3_primary')
+        .flatMap((row) => [row.storage_path, row.preview_storage_path].filter(Boolean) as string[]);
+      const primaryS3Paths = (materialRows.data ?? [])
+        .filter((row) => row.storage_provider === 's3_primary')
+        .map((row) => row.storage_path);
       const conversionPaths = (conversionRows.data ?? []).flatMap(
         (row) => [row.input_storage_path, row.output_storage_path].filter(Boolean) as string[],
       );
       for (let index = 0; index < materialPaths.length; index += 100) {
         await admin.storage.from('material-files').remove(materialPaths.slice(index, index + 100));
+      }
+      const primaryS3 = primaryS3Client();
+      if (primaryS3) {
+        await Promise.all(
+          primaryS3Paths.map((path) =>
+            primaryS3.aws.fetch(primaryS3ObjectUrl(primaryS3, path), { method: 'DELETE' }),
+          ),
+        );
       }
       for (let index = 0; index < conversionPaths.length; index += 100) {
         await admin.storage

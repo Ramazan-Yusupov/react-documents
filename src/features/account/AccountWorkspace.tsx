@@ -12,7 +12,13 @@ import { syncPlanMaterialFiles } from '@/features/material-files';
 
 const stores = [usePlanStore, useProgressStore, useSettingsStore, useMicroBreakStore] as const;
 type Snapshot = ReturnType<typeof snapshot>;
-type Write = { base: string | null; revision: string; payload: Snapshot };
+type Write = {
+  base: string | null;
+  revision: string;
+  payload: Snapshot;
+  retries?: number;
+  queuedAt?: number;
+};
 const memoryOnly = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
 function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }) {
@@ -72,10 +78,27 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
                 .single();
           if (!active) return;
           if (result.error?.code === '23505' || (!result.error && !result.data)) {
-            // Другая вкладка успела записать изменения. Повторная загрузка
-            // автоматически сравнит снимки и продолжит с более свежим.
-            setRetry((attempt) => attempt + 1);
-            return;
+            // Другая вкладка успела записать план между чтением и сохранением.
+            // Не отбрасываем локальное действие (особенно удаление): получаем
+            // актуальную серверную ревизию и повторяем эту же запись поверх неё.
+            const latest = await table().select('revision').eq('user_id', id).maybeSingle();
+            if (latest.error) throw new Error(latest.error.message);
+            if (latest.data?.revision === first.revision) {
+              revision = first.revision;
+              queue.shift();
+              persistQueue();
+              continue;
+            }
+            const retries = (first.retries ?? 0) + 1;
+            if (retries > 3)
+              throw new Error(
+                'План одновременно изменяется в другой вкладке. Закройте лишние вкладки и повторите действие.',
+              );
+            first.base = latest.data?.revision ?? null;
+            first.retries = retries;
+            revision = first.base;
+            persistQueue();
+            continue;
           }
           if (result.error) throw new Error(result.error.message);
           revision = first.revision;
@@ -94,6 +117,7 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
         base: queue[0]?.revision ?? revision,
         revision: crypto.randomUUID(),
         payload: snapshot(),
+        queuedAt: Date.now(),
       };
       if (queue.length > 1) queue[1] = entry;
       else queue.push(entry);
@@ -146,11 +170,19 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
         persistQueue();
       }
       if (queue.length && queue[0]!.base !== revision) {
-        // Очередь принадлежит другой ревизии (например, осталась после
-        // неуспешной сессии). Она не имеет права перезаписывать существующую
-        // облачную копию только потому, что часы браузера показывают более
-        // позднее время. Серверная ревизия остаётся источником истины.
-        queue = [];
+        const pending = queue[0]!;
+        const isRecent =
+          typeof pending.queuedAt === 'number' && Date.now() - pending.queuedAt < 5 * 60 * 1000;
+        if (isRecent) {
+          // Запись могла не завершиться непосредственно перед обновлением
+          // страницы. Повторяем только свежую очередь этой вкладки.
+          pending.base = revision;
+          pending.retries = (pending.retries ?? 0) + 1;
+        } else {
+          // Старые очереди без временной метки могут принадлежать другой
+          // сессии и не должны перезаписывать актуальный серверный план.
+          queue = [];
+        }
         persistQueue();
       }
       const payload: unknown = queue.at(-1)?.payload ?? data?.payload;

@@ -13,7 +13,8 @@ dist-ssr
 *.local
 .env
 
-supabase/migrations
+supabase/migrations/*
+!supabase/migrations/202612120002_external_object_storage.sql
 
 public/test-files
 
@@ -27,3 +28,4 @@ public/test-files
 *.njsproj
 *.sln
 *.sw?
+b2-cors.json
