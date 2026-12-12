@@ -356,4 +356,26 @@ describe('модель пользовательского плана', () => {
     expect(todayPlan?.groups.some((group) => group.title === 'Будущая карточка')).toBe(true);
     expect(lastDay?.groups.some((group) => group.title === 'Будущая карточка')).toBe(true);
   });
+
+  it('удаляет ошибочно созданные годы будущего и возвращает календарь к текущему году', () => {
+    const today = todayISO();
+    const yearStart = `${today.slice(0, 4)}-01-01`;
+    const lastDayOfYear = diffDays(yearStart, `${today.slice(0, 4)}-12-31`) + 1;
+    const initialDay = usePlanStore.getState().template.days[0]!;
+    const distantDay = { ...initialDay, day: lastDayOfYear + 2_500 };
+
+    usePlanStore.setState((state) => ({
+      calendarStartDate: '2033-01-01',
+      template: { ...state.template, days: [...state.template.days, distantDay] },
+      dayOverrides: { [String(distantDay.day)]: distantDay },
+    }));
+
+    usePlanStore.getState().ensureCalendar(today);
+    const state = usePlanStore.getState();
+
+    expect(state.calendarStartDate).toBe(yearStart);
+    expect(state.template.days.at(-1)?.day).toBe(lastDayOfYear);
+    expect(state.template.days.every((day) => day.day <= lastDayOfYear)).toBe(true);
+    expect(Object.keys(state.dayOverrides)).toHaveLength(0);
+  });
 });

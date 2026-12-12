@@ -22,6 +22,7 @@ import { revealSuperadminNavigation } from '@/features/admin';
 import {
   ensureLocalMaterialFilesIndexed,
   searchMaterialFileText,
+  type FileIndexingProgress,
   type FileTextSearchMatch,
 } from '@/features/material-files';
 import { PAGES } from '@/shared/config';
@@ -70,6 +71,7 @@ export function MaterialSearch({
   );
   const [fileTextMatchesQuery, setFileTextMatchesQuery] = useState('');
   const [fileSearchPending, setFileSearchPending] = useState(false);
+  const [indexingProgress, setIndexingProgress] = useState<FileIndexingProgress | null>(null);
   const allFiles = useMemo(
     () =>
       template.days.flatMap((templateDay) => {
@@ -85,7 +87,9 @@ export function MaterialSearch({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setFileSearchPending(true);
-      void ensureLocalMaterialFilesIndexed(allFiles)
+      void ensureLocalMaterialFilesIndexed(allFiles, (progress) => {
+        if (!cancelled) setIndexingProgress(progress.total > 0 ? progress : null);
+      })
         .then(() => searchMaterialFileText(query, allFiles))
         .then((matches) => {
           if (!cancelled) {
@@ -94,7 +98,10 @@ export function MaterialSearch({
           }
         })
         .finally(() => {
-          if (!cancelled) setFileSearchPending(false);
+          if (!cancelled) {
+            setFileSearchPending(false);
+            setIndexingProgress(null);
+          }
         });
     }, 250);
 
@@ -216,12 +223,19 @@ export function MaterialSearch({
           )}
           {normalizedQuery && results.length === 0 && (
             <SearchMessage>
-              {fileSearchPending ? 'Распознаём текст файлов…' : 'Совпадений не найдено.'}
+              {indexingProgress ? (
+                <FirstIndexingMessage progress={indexingProgress} />
+              ) : fileSearchPending ? (
+                'Ищем в распознанном тексте файлов…'
+              ) : (
+                'Совпадений не найдено.'
+              )}
             </SearchMessage>
           )}
 
           {results.length > 0 && (
             <div className="space-y-2">
+              {indexingProgress && <FirstIndexingMessage progress={indexingProgress} compact />}
               <p className="text-xs text-gray-500">Найдено результатов: {results.length}</p>
               {results.map((result) => {
                 if (result.type === 'day') {
@@ -337,10 +351,40 @@ function dayTarget(day: number, type: 'group' | 'task' | 'widget', id: string) {
   return `/?day=${day}&highlight=${type}:${encodeURIComponent(id)}`;
 }
 
-function SearchMessage({ children }: { children: string }) {
+function SearchMessage({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-64 items-center justify-center px-6 text-center text-sm text-gray-500">
       {children}
+    </div>
+  );
+}
+
+function FirstIndexingMessage({
+  progress,
+  compact = false,
+}: {
+  progress: FileIndexingProgress;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={
+        compact
+          ? 'rounded-xl border border-blue-500/30 bg-blue-500/5 p-3 text-xs text-blue-200'
+          : 'max-w-md space-y-2 text-blue-200'
+      }
+      role="status"
+    >
+      <p className="font-medium">Первое распознавание — обычно около 25 секунд</p>
+      <p className="text-gray-400">
+        Обработано файлов: {progress.processed} из {progress.total}
+        {progress.currentFileName ? ` · ${progress.currentFileName}` : ''}
+      </p>
+      {!compact && (
+        <p className="text-xs text-gray-500">
+          Не закрывайте страницу. Повторный поиск будет выполняться по готовому индексу.
+        </p>
+      )}
     </div>
   );
 }

@@ -16,7 +16,7 @@ export {
   indexMaterialFileText,
   searchMaterialFileText,
 } from './model/textExtraction';
-export type { FileTextSearchMatch } from './model/textExtraction';
+export type { FileIndexingProgress, FileTextSearchMatch } from './model/textExtraction';
 export {
   deleteMaterialFiles,
   recoverMaterialFile,

@@ -16,7 +16,7 @@ export function useSelectedDay() {
   const fromUrl = Number(params.get('day'));
 
   const day =
-    Number.isInteger(fromUrl) && fromUrl >= 1 ? clamp(fromUrl, 1, totalDays) : currentDay;
+    Number.isInteger(fromUrl) && fromUrl >= 1 && fromUrl <= totalDays ? fromUrl : currentDay;
 
   const setDay = useCallback(
     (next: number) => {

@@ -238,7 +238,8 @@ async function uploadFiles(userId: string, contexts: FileContext[]) {
       checksum_sha256: file.checksum ?? null,
       storage_path: storagePath,
       extracted_text: searchIndex?.text ?? null,
-      conversion_status: searchIndex ? 'ready' : 'pending',
+      conversion_status:
+        searchIndex?.method === 'unsupported' ? 'unsupported' : searchIndex ? 'ready' : 'pending',
       metadata: {
         localCreatedAt: file.createdAt,
         extractionMethod: searchIndex?.method ?? null,

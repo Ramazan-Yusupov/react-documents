@@ -19,7 +19,7 @@ import { diffDays, todayISO } from '@/shared/lib';
 
 export const MAX_TASKS_PER_GROUP = 50;
 export const PLAN_DAYS_COUNT = 30;
-export const CALENDAR_SCHEMA_VERSION = 6;
+export const CALENDAR_SCHEMA_VERSION = 7;
 
 const STARTER_GROUP_ID = 'starter-morning';
 const STARTER_TASK_ID = 'starter-create-plan';
@@ -36,16 +36,18 @@ function createStarterDay(day: number): PlanDay {
   return {
     day,
     groups: [{ id: STARTER_GROUP_ID, title: 'Основные материалы' }],
-    tasks: [{
-      id: `${STARTER_TASK_ID}-day-${day}`,
-      originId: STARTER_TASK_ID,
-      title: 'Первый материал',
-      durationMin: 5,
-      xp: 5,
-      required: true,
-      groupId: STARTER_GROUP_ID,
-      files: [],
-    }],
+    tasks: [
+      {
+        id: `${STARTER_TASK_ID}-day-${day}`,
+        originId: STARTER_TASK_ID,
+        title: 'Первый материал',
+        durationMin: 5,
+        xp: 5,
+        required: true,
+        groupId: STARTER_GROUP_ID,
+        files: [],
+      },
+    ],
     widgets: [],
     contentOrder: [{ type: 'group', id: STARTER_GROUP_ID }],
   };
@@ -266,8 +268,7 @@ export function normalizePlanData(data: unknown, ensureDays = false): UserPlanDa
   }
 
   return {
-    schemaVersion:
-      typeof migratedData.schemaVersion === 'number' ? migratedData.schemaVersion : 1,
+    schemaVersion: typeof migratedData.schemaVersion === 'number' ? migratedData.schemaVersion : 1,
     calendarStartDate:
       typeof migratedData.calendarStartDate === 'string'
         ? migratedData.calendarStartDate
@@ -397,19 +398,34 @@ function endOfYear(date: string) {
 
 /** Привязывает старые порядковые дни к датам и продлевает календарь до конца года. */
 export function ensureCalendarPlan(state: UserPlanData, activityStartDate: string): UserPlanData {
+  const today = todayISO();
+  const currentYearStart = `${today.slice(0, 4)}-01-01`;
+  const safeActivityStartDate =
+    /^\d{4}-\d{2}-\d{2}$/.test(activityStartDate) && activityStartDate <= today
+      ? activityStartDate
+      : today;
+  const savedCalendarStartDate = state.calendarStartDate;
   const calendarStartDate =
-    state.calendarStartDate ?? `${activityStartDate.slice(0, 4)}-01-01`;
-  const offset = state.calendarStartDate ? 0 : diffDays(calendarStartDate, activityStartDate);
+    savedCalendarStartDate &&
+    /^\d{4}-\d{2}-\d{2}$/.test(savedCalendarStartDate) &&
+    savedCalendarStartDate <= today
+      ? savedCalendarStartDate
+      : savedCalendarStartDate
+        ? currentYearStart
+        : `${safeActivityStartDate.slice(0, 4)}-01-01`;
+  const offset = savedCalendarStartDate ? 0 : diffDays(calendarStartDate, safeActivityStartDate);
+  const requiredLastDay = diffDays(calendarStartDate, endOfYear(today)) + 1;
   const templateDays = new Map<number, PlanDay>();
 
   for (const source of state.template.days) {
     const day = source.day + offset;
+    if (day < 1 || day > requiredLastDay) continue;
     templateDays.set(day, {
       ...source,
       day,
       tasks: source.tasks.map((task) => ({
         ...task,
-        createdAt: task.createdAt ?? activityStartDate,
+        createdAt: task.createdAt ?? safeActivityStartDate,
       })),
     });
   }
@@ -417,19 +433,19 @@ export function ensureCalendarPlan(state: UserPlanData, activityStartDate: strin
   const migratedOverrides: Record<string, PlanDay> = {};
   for (const source of Object.values(state.dayOverrides)) {
     const day = source.day + offset;
+    if (day < 1 || day > requiredLastDay) continue;
     migratedOverrides[String(day)] = {
       ...source,
       day,
       tasks: source.tasks.map((task) => ({
         ...task,
-        createdAt: task.createdAt ?? activityStartDate,
+        createdAt: task.createdAt ?? safeActivityStartDate,
       })),
     };
   }
 
-  const requiredLastDay = diffDays(calendarStartDate, endOfYear(todayISO())) + 1;
   const existingLastDay = Math.max(0, ...templateDays.keys());
-  const lastDay = Math.max(requiredLastDay, existingLastDay);
+  const lastDay = requiredLastDay;
   const blueprint = templateDays.get(existingLastDay);
 
   for (let day = 1; day <= lastDay; day += 1) {

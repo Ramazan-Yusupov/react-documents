@@ -80,7 +80,7 @@ export async function deleteLocalMaterialFile(id: string): Promise<void> {
 export interface LocalFileSearchIndex {
   version?: number;
   text: string;
-  method: 'text' | 'pdf' | 'docx' | 'ocr' | 'pdf-ocr';
+  method: 'text' | 'pdf' | 'docx' | 'ocr' | 'pdf-ocr' | 'unsupported';
   pageCount?: number;
   indexedAt: string;
 }
@@ -107,7 +107,7 @@ export async function readLocalFileSearchIndex(id: string): Promise<LocalFileSea
     const request = transaction.objectStore(SEARCH_STORE_NAME).get(id);
     request.onsuccess = () => {
       const value = request.result as LocalFileSearchIndex | undefined;
-      resolve(value?.text ? value : null);
+      resolve(value && typeof value.text === 'string' && value.indexedAt ? value : null);
     };
     request.onerror = () =>
       reject(request.error ?? new Error('Не удалось прочитать поисковый индекс файла.'));
