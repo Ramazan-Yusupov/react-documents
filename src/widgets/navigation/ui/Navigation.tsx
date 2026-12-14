@@ -45,8 +45,8 @@ export function Navigation() {
 
   const canConvert = access.role === 'admin' || access.role === 'superadmin';
   const canShowAdmin =
-    access.role === 'admin' ||
-    (access.role === 'superadmin' && revealedSessionKey === accountSessionKey);
+    (access.role === 'admin' || access.role === 'superadmin') &&
+    revealedSessionKey === accountSessionKey;
   const items = [
     PUBLIC_ITEMS[0]!,
     ...(canConvert ? [CONVERSION_ITEM] : []),

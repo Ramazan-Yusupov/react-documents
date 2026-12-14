@@ -44,8 +44,7 @@ export function AdminPage() {
     );
   if (access.role !== 'admin' && access.role !== 'superadmin')
     return <Navigate to={PAGES.TODAY} replace />;
-  if (access.role === 'superadmin' && !isSuperadminActivated())
-    return <Navigate to={PAGES.TODAY} replace />;
+  if (!isSuperadminActivated()) return <Navigate to={PAGES.TODAY} replace />;
   return <AdminPanel actorRole={access.role} />;
 }
 

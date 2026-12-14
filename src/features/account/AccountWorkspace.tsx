@@ -37,6 +37,7 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
     const guest = snapshot();
     let active = true;
     let writing = false;
+    let applyingRemote = false;
     let revision: string | null = null;
     let queue: Write[] = [];
     const unsub: (() => void)[] = [];
@@ -113,6 +114,7 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
       }
     }
     function enqueue() {
+      if (applyingRemote) return;
       const entry = {
         base: queue[0]?.revision ?? revision,
         revision: crypto.randomUUID(),
@@ -130,8 +132,54 @@ function SignedInWorkspace({ id, children }: { id: string; children: ReactNode }
       setMessage('Сохранение…');
       void flush();
     }
+    function applyRemote(payload: unknown, nextRevision: string | null) {
+      if (!payload || nextRevision === revision || writing || queue.length) return;
+      if (!validateBackup(payload) || payload.version !== 2 || !payload.microBreaks) return;
+      applyingRemote = true;
+      try {
+        restore(payload);
+        revision = nextRevision;
+        setMessage('');
+      } finally {
+        applyingRemote = false;
+      }
+    }
+    async function refreshFromServer() {
+      if (!active || writing || queue.length) return;
+      const { data, error } = await table()
+        .select('revision,payload')
+        .eq('user_id', id)
+        .maybeSingle();
+      if (!active || error) return;
+      applyRemote(data?.payload, data?.revision ?? null);
+    }
     function ready() {
       stores.forEach((store) => unsub.push(store.subscribe(enqueue)));
+      const refreshWhenVisible = () => {
+        if (document.visibilityState === 'visible') void refreshFromServer();
+      };
+      window.addEventListener('focus', refreshWhenVisible);
+      document.addEventListener('visibilitychange', refreshWhenVisible);
+      unsub.push(() => window.removeEventListener('focus', refreshWhenVisible));
+      unsub.push(() => document.removeEventListener('visibilitychange', refreshWhenVisible));
+      if (typeof client.channel === 'function') {
+        const channel = client
+          .channel(`account-plan:${id}`)
+          .on(
+            'postgres_changes',
+            {
+              event: 'UPDATE',
+              schema: 'public',
+              table: 'account_plans',
+              filter: `user_id=eq.${id}`,
+            },
+            () => void refreshFromServer(),
+          )
+          .subscribe();
+        unsub.push(() => {
+          void client.removeChannel(channel);
+        });
+      }
       setState('ready');
       setMessage('');
       void syncPlanMaterialFiles(id, usePlanStore.getState()).catch(() => {

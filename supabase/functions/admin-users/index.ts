@@ -92,6 +92,32 @@ async function verifyActivationToken(token: unknown, userId: string, secret: str
   }
 }
 
+async function hashAccessCode(code: string, salt: string, pepper: string) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(`${code}:${pepper}`),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations: 120_000 },
+    key,
+    256,
+  );
+  return toBase64Url(new Uint8Array(bits));
+}
+
+function safeEqual(left: string, right: string) {
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  if (leftBytes.length !== rightBytes.length) return false;
+  let difference = 0;
+  for (let index = 0; index < leftBytes.length; index += 1)
+    difference |= leftBytes[index] ^ rightBytes[index];
+  return difference === 0;
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -153,20 +179,63 @@ Deno.serve(async (request) => {
   try {
     const body = await request.json();
     const action = body.action as string;
-    const activated =
-      actorAccess.role === 'superadmin' &&
-      Boolean(superadminSecret) &&
-      (await verifyActivationToken(body.activationToken, actor.id, superadminSecret!));
+    const tokenSecret = superadminSecret ?? serviceKey;
+    const activated = await verifyActivationToken(body.activationToken, actor.id, tokenSecret);
+    const superadminActivated = actorAccess.role === 'superadmin' && activated;
+
+    if (action === 'verify-admin-password') {
+      const password = String(body.password || '');
+      if (!actor.email || !password) return json({ error: 'Введите текущий пароль.' }, 400);
+      const verifier = createClient(url, anonKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { error } = await verifier.auth.signInWithPassword({ email: actor.email, password });
+      if (error) {
+        await writeAudit('admin.code_password_failed', actor.id, 'warning', {});
+        return json({ error: 'Неверный пароль.' }, 403);
+      }
+      const setup = await createActivationToken(actor.id, `${tokenSecret}:setup-code`);
+      return json({ setupToken: setup.token, expiresAt: setup.expiresAt });
+    }
+
+    if (action === 'set-admin-code') {
+      const allowed = await verifyActivationToken(
+        body.setupToken,
+        actor.id,
+        `${tokenSecret}:setup-code`,
+      );
+      if (!allowed) return json({ error: 'Подтверждение пароля истекло. Повторите ещё раз.' }, 403);
+      const code = String(body.code || '').trim();
+      if (!/^\d{6,12}$/.test(code))
+        return json({ error: 'Код должен содержать от 6 до 12 цифр.' }, 400);
+      const salt = crypto.randomUUID();
+      const codeHash = await hashAccessCode(code, salt, tokenSecret);
+      const { error } = await admin.from('admin_access_codes').upsert({
+        user_id: actor.id,
+        code_salt: salt,
+        code_hash: codeHash,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) return json({ error: error.message }, 400);
+      await writeAudit('admin.code_updated', actor.id, 'warning', {});
+      return json({ success: true });
+    }
 
     if (action === 'activate-superadmin' || action === 'reveal-navigation') {
-      if (actorAccess.role !== 'superadmin') return json({ error: 'Доступ запрещён.' }, 403);
-      if (!superadminSecret) return json({ error: 'Код SUPERADMIN не настроен.' }, 503);
-      if (String(body.code || body.revealCode || '') !== superadminSecret) {
-        await writeAudit('superadmin.activation_failed', actor.id, 'warning', {});
-        return json({ error: 'Неверный код SUPERADMIN.' }, 403);
+      const { data: savedCode } = await admin
+        .from('admin_access_codes')
+        .select('code_salt,code_hash')
+        .eq('user_id', actor.id)
+        .maybeSingle();
+      if (!savedCode) return json({ error: 'Сначала задайте персональный код в настройках.' }, 403);
+      const code = String(body.code || body.revealCode || '').trim();
+      const candidate = await hashAccessCode(code, savedCode.code_salt, tokenSecret);
+      if (!safeEqual(candidate, savedCode.code_hash)) {
+        await writeAudit('admin.activation_failed', actor.id, 'warning', {});
+        return json({ error: 'Неверный код администратора.' }, 403);
       }
-      const activation = await createActivationToken(actor.id, superadminSecret);
-      await writeAudit('superadmin.activated', actor.id, 'info', {
+      const activation = await createActivationToken(actor.id, tokenSecret);
+      await writeAudit('admin.activated', actor.id, 'info', {
         expires_at: new Date(activation.expiresAt).toISOString(),
       });
       return json({
@@ -175,6 +244,8 @@ Deno.serve(async (request) => {
         expiresAt: activation.expiresAt,
       });
     }
+
+    if (!activated) return json({ error: 'Введите персональный код администратора.' }, 403);
 
     if (action === 'stats') {
       const { data, error } = await admin.rpc('admin_system_stats');
@@ -207,7 +278,7 @@ Deno.serve(async (request) => {
       const visibleUsers = data.users.filter((user) => {
         const role = roleMap.get(user.id)?.role ?? 'user';
         if (role !== 'superadmin') return true;
-        return activated && user.id === actor.id;
+        return superadminActivated && user.id === actor.id;
       });
       return json({
         users: visibleUsers.map((user) => ({
@@ -228,7 +299,7 @@ Deno.serve(async (request) => {
         total: data.total,
         actorRole: actorAccess.role,
         actorId: actor.id,
-        selfRevealed: activated,
+        selfRevealed: superadminActivated,
       });
     }
 
@@ -246,15 +317,15 @@ Deno.serve(async (request) => {
         .select('user_id')
         .eq('role', 'superadmin');
       const superIds = new Set((superRows ?? []).map((row) => row.user_id));
-      if (body.targetUserId && superIds.has(body.targetUserId) && !activated) {
+      if (body.targetUserId && superIds.has(body.targetUserId) && !superadminActivated) {
         return json({ error: 'Данные SUPERADMIN скрыты.' }, 403);
       }
-      const logs = activated
+      const logs = superadminActivated
         ? (data ?? [])
         : (data ?? []).filter(
             (log) => !superIds.has(log.actor_id ?? '') && !superIds.has(log.target_user_id ?? ''),
           );
-      return json({ logs, selfRevealed: activated });
+      return json({ logs, selfRevealed: superadminActivated });
     }
 
     if (actorAccess.role !== 'superadmin') {

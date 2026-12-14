@@ -116,6 +116,17 @@ export async function activateSuperadmin(code: string) {
   return result;
 }
 
+export async function verifyAdminPassword(password: string) {
+  return invoke<{ setupToken: string; expiresAt: number }>({
+    action: 'verify-admin-password',
+    password,
+  });
+}
+
+export async function setPersonalAdminCode(setupToken: string, code: string) {
+  return invoke<{ success: true }>({ action: 'set-admin-code', setupToken, code });
+}
+
 export function getAdminUsers(page = 1) {
   return invoke<{
     users: AdminUser[];
@@ -137,7 +148,7 @@ export function revealSuperadminNavigation(revealCode: string) {
 }
 
 export function getAdminStats() {
-  return invoke<{ stats: AdminStats }>({ action: 'stats' });
+  return invoke<{ stats: AdminStats }>({ action: 'stats', activationToken: activationToken() });
 }
 
 export function getAuditLogs(targetUserId?: string) {

@@ -15,7 +15,8 @@ import {
   type InspectedBackup,
   type BackupRestoreMode,
 } from '@/features/backup';
-import { useAccount } from '@/features/account';
+import { useAccount, useUserRole } from '@/features/account';
+import { setPersonalAdminCode, verifyAdminPassword } from '@/features/admin';
 import { useProgressStore } from '@/entities/progress';
 import { usePlanStore } from '@/entities/plan';
 import { syncPlanMaterialFiles } from '@/features/material-files';
@@ -44,6 +45,7 @@ function formatBytes(bytes: number) {
 
 export function SettingsPage() {
   const account = useAccount();
+  const access = useUserRole();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
@@ -55,6 +57,54 @@ export function SettingsPage() {
   const [importPassword, setImportPassword] = useState('');
   const [cloudBackups, setCloudBackups] = useState<CloudBackup[]>([]);
   const [cloudLoading, setCloudLoading] = useState(false);
+  const [adminCodeOpen, setAdminCodeOpen] = useState(false);
+  const [adminCodeStage, setAdminCodeStage] = useState<'password' | 'code'>('password');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminSetupToken, setAdminSetupToken] = useState('');
+  const [adminCode, setAdminCode] = useState('');
+  const [adminCodeConfirm, setAdminCodeConfirm] = useState('');
+
+  const isAdministrator = access.role === 'admin' || access.role === 'superadmin';
+
+  function closeAdminCode() {
+    setAdminCodeOpen(false);
+    setAdminCodeStage('password');
+    setAdminPassword('');
+    setAdminSetupToken('');
+    setAdminCode('');
+    setAdminCodeConfirm('');
+  }
+
+  async function confirmAdminPassword() {
+    setBusy(true);
+    try {
+      const result = await verifyAdminPassword(adminPassword);
+      setAdminSetupToken(result.setupToken);
+      setAdminPassword('');
+      setAdminCodeStage('code');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось подтвердить пароль.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveAdminCode() {
+    if (adminCode !== adminCodeConfirm) {
+      toast.error('Коды не совпадают.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await setPersonalAdminCode(adminSetupToken, adminCode);
+      toast.success('Персональный код администратора сохранён.');
+      closeAdminCode();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось сохранить код.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function refreshCloudBackups() {
     if (!account) {
@@ -374,6 +424,25 @@ export function SettingsPage() {
           </div>
         </Card>
 
+        {isAdministrator && (
+          <Card title="Доступ администратора" classNameMain="order-3">
+            <Typography align="start" tone="muted" className="text-sm">
+              Админ-панель скрыта до ввода персонального кода в общем поиске. Код задаётся только
+              после подтверждения текущего пароля.
+            </Typography>
+            <Button
+              variant="secondary"
+              fullWidth
+              onClick={() => {
+                setAdminCodeStage('password');
+                setAdminCodeOpen(true);
+              }}
+            >
+              Выдать или заменить код
+            </Button>
+          </Card>
+        )}
+
         {account && (
           <Card
             title="Сброс календаря"
@@ -570,6 +639,92 @@ export function SettingsPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={adminCodeOpen}
+        onClose={closeAdminCode}
+        title={
+          adminCodeStage === 'password'
+            ? 'Подтверждение администратора'
+            : 'Новый код администратора'
+        }
+        closeOnBackdrop={!busy}
+      >
+        {adminCodeStage === 'password' ? (
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void confirmAdminPassword();
+            }}
+          >
+            <p className="text-sm text-gray-400">
+              Сначала подтвердите личность текущим паролем аккаунта.
+            </p>
+            <Input
+              required
+              autoFocus
+              label="Текущий пароль"
+              type="password"
+              autoComplete="current-password"
+              value={adminPassword}
+              onChange={(event) => setAdminPassword(event.target.value)}
+            />
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button type="button" variant="ghost" disabled={busy} onClick={closeAdminCode}>
+                Отмена
+              </Button>
+              <Button type="submit" disabled={busy || !adminPassword}>
+                {busy ? 'Проверка…' : 'Продолжить'}
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveAdminCode();
+            }}
+          >
+            <p className="text-sm text-gray-400">
+              Придумайте от 6 до 12 цифр. Код хранится в базе только в виде защищённого хеша.
+            </p>
+            <Input
+              required
+              autoFocus
+              label="Новый код"
+              type="password"
+              inputMode="numeric"
+              autoComplete="new-password"
+              value={adminCode}
+              onChange={(event) => setAdminCode(event.target.value.replace(/\D/g, '').slice(0, 12))}
+            />
+            <Input
+              required
+              label="Повторите код"
+              type="password"
+              inputMode="numeric"
+              autoComplete="new-password"
+              value={adminCodeConfirm}
+              onChange={(event) =>
+                setAdminCodeConfirm(event.target.value.replace(/\D/g, '').slice(0, 12))
+              }
+            />
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button type="button" variant="ghost" disabled={busy} onClick={closeAdminCode}>
+                Отмена
+              </Button>
+              <Button
+                type="submit"
+                disabled={busy || adminCode.length < 6 || adminCodeConfirm.length < 6}
+              >
+                {busy ? 'Сохранение…' : 'Сохранить код'}
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );
