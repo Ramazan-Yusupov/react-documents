@@ -24,6 +24,7 @@ function eventLabel(eventType: string) {
     'admin.user_files_opened': 'Администратор открыл материалы пользователя.',
     'admin.user_file_viewed': 'Администратор просмотрел файл пользователя.',
     'admin.user_file_downloaded': 'Администратор скачал файл пользователя.',
+    'admin.activated': 'Администратор активировал доступ к админ-панели.',
     'admin.activation_failed': 'Неудачная попытка открыть админ-панель.',
     'admin.code_password_failed': 'Неверный пароль при изменении кода администратора.',
     'user.role_changed': 'Изменена роль пользователя.',

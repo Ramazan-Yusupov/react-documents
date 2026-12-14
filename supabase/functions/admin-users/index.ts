@@ -235,7 +235,7 @@ Deno.serve(async (request) => {
         return json({ error: 'Неверный код администратора.' }, 403);
       }
       const activation = await createActivationToken(actor.id, tokenSecret);
-      await writeAudit('admin.activated', actor.id, 'info', {
+      await writeAudit('admin.activated', actor.id, 'warning', {
         expires_at: new Date(activation.expiresAt).toISOString(),
       });
       return json({
