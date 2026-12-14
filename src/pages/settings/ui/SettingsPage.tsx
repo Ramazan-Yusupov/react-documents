@@ -17,6 +17,8 @@ import {
 } from '@/features/backup';
 import { useAccount } from '@/features/account';
 import { useProgressStore } from '@/entities/progress';
+import { usePlanStore } from '@/entities/plan';
+import { syncPlanMaterialFiles } from '@/features/material-files';
 import { supabase } from '@/shared/config/supabase';
 import { Button, Card, Input, Modal, Select, Typography, toast } from '@/shared/ui';
 
@@ -242,6 +244,10 @@ export function SettingsPage() {
           (completed, total) => setProgress(`Восстановление файлов: ${completed} из ${total}`),
           importMode,
         );
+        if (account && inspected.summary.files > 0) {
+          setProgress('Загрузка восстановленных файлов в облачное хранилище…');
+          await syncPlanMaterialFiles(account.id, usePlanStore.getState());
+        }
       } else if (validateBackup(legacyBackup)) {
         restore(legacyBackup);
       } else {
