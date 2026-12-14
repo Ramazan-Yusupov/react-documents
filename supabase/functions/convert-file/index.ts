@@ -77,6 +77,18 @@ Deno.serve(async (request) => {
   if (!verifiedSession) {
     return json({ error: 'Требуется подтверждение входа кодом из письма.' }, 403);
   }
+  const { data: access, error: accessError } = await supabase
+    .from('user_roles')
+    .select('role,status')
+    .eq('user_id', user.id)
+    .single();
+  if (
+    accessError ||
+    access?.status !== 'active' ||
+    (access?.role !== 'admin' && access?.role !== 'superadmin')
+  ) {
+    return json({ error: 'Конвертация доступна только администраторам.' }, 403);
+  }
 
   try {
     const body = await request.json();
@@ -148,8 +160,8 @@ Deno.serve(async (request) => {
         errorMessage = status === 'error' ? payload.failure?.message || 'Ошибка конвертации' : null;
         const target = payload.target_files?.[0];
         if (status === 'finished' && target?.id) {
-          zamzarFileIds = [payload.source_file?.id, target.id].filter(
-            (id): id is number => Number.isInteger(id),
+          zamzarFileIds = [payload.source_file?.id, target.id].filter((id): id is number =>
+            Number.isInteger(id),
           );
           output = {
             url: `${zamzarUrl}/files/${target.id}/content`,

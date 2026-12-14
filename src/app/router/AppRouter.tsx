@@ -1,4 +1,5 @@
 import { PAGES } from '@/shared/config';
+import { useUserRole } from '@/features/account';
 import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
@@ -16,6 +17,20 @@ const ConversionPage = lazy(() =>
 );
 const AdminPage = lazy(() => import('@/pages/admin').then((m) => ({ default: m.AdminPage })));
 
+function ConversionAccess() {
+  const access = useUserRole();
+  if (access.isLoading)
+    return (
+      <p role="status" className="text-gray-400">
+        Проверка прав доступа…
+      </p>
+    );
+  if (access.role !== 'admin' && access.role !== 'superadmin') {
+    return <Navigate to={PAGES.TODAY} replace />;
+  }
+  return <ConversionPage />;
+}
+
 export function AppRouter() {
   return (
     <Routes>
@@ -23,7 +38,7 @@ export function AppRouter() {
         <Route path={PAGES.TODAY} element={<TodayPage />} />
         <Route path={PAGES.SETTINGS} element={<SettingsPage />} />
         <Route path={PAGES.PROFILE} element={<ProfilePage />} />
-        <Route path={PAGES.CONVERSION} element={<ConversionPage />} />
+        <Route path={PAGES.CONVERSION} element={<ConversionAccess />} />
         <Route path={PAGES.ADMIN} element={<AdminPage />} />
         <Route path="/day/:day/material/:materialId" element={<MaterialPage />} />
 

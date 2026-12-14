@@ -3,12 +3,7 @@ import { cn } from '@/shared/lib';
 import { AccountAvatar, useAccount, useUserRole } from '@/features/account';
 import { isSuperadminActivated } from '@/features/admin';
 import { useEffect, useState, type ReactNode } from 'react';
-import {
-  FaArrowRightArrowLeft,
-  FaGear,
-  FaListCheck,
-  FaUserShield,
-} from 'react-icons/fa6';
+import { FaArrowRightArrowLeft, FaGear, FaListCheck, FaUserShield } from 'react-icons/fa6';
 import { NavLink } from 'react-router-dom';
 
 interface NavItem {
@@ -17,11 +12,16 @@ interface NavItem {
   icon: ReactNode;
 }
 
-const ITEMS: NavItem[] = [
+const PUBLIC_ITEMS: NavItem[] = [
   { to: PAGES.TODAY, label: 'Сегодня', icon: <FaListCheck /> },
-  { to: PAGES.CONVERSION, label: 'Конвертация', icon: <FaArrowRightArrowLeft /> },
   { to: PAGES.SETTINGS, label: 'Настройки', icon: <FaGear /> },
 ];
+
+const CONVERSION_ITEM: NavItem = {
+  to: PAGES.CONVERSION,
+  label: 'Конвертация',
+  icon: <FaArrowRightArrowLeft />,
+};
 
 /** Общая шапка с навигацией и профилем пользователя. */
 export function Navigation() {
@@ -43,11 +43,16 @@ export function Navigation() {
   const signupConfirmed =
     new URLSearchParams(window.location.search).get('signup-confirmed') === '1';
 
-  const items =
+  const canConvert = access.role === 'admin' || access.role === 'superadmin';
+  const canShowAdmin =
     access.role === 'admin' ||
-    (access.role === 'superadmin' && revealedSessionKey === accountSessionKey)
-      ? [...ITEMS, { to: PAGES.ADMIN, label: 'Админ', icon: <FaUserShield /> }]
-      : ITEMS;
+    (access.role === 'superadmin' && revealedSessionKey === accountSessionKey);
+  const items = [
+    PUBLIC_ITEMS[0]!,
+    ...(canConvert ? [CONVERSION_ITEM] : []),
+    PUBLIC_ITEMS[1]!,
+    ...(canShowAdmin ? [{ to: PAGES.ADMIN, label: 'Админ', icon: <FaUserShield /> }] : []),
+  ];
   if (passwordRecovery || signupConfirmed) return null;
   return (
     <>
@@ -90,7 +95,10 @@ export function Navigation() {
         aria-label="Основная навигация"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-neutral-950/95 backdrop-blur md:hidden"
       >
-        <ul className={cn('grid', items.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
+        <ul
+          className="grid"
+          style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+        >
           {items.map((item) => (
             <li key={item.to}>
               <NavLink
