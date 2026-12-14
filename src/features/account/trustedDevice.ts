@@ -13,9 +13,9 @@ function createToken() {
 
 export function getTrustedDeviceToken() {
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as
-      | StoredTrustedDevice
-      | null;
+    const stored = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) || 'null',
+    ) as StoredTrustedDevice | null;
     if (stored?.token) return stored.token;
   } catch {
     localStorage.removeItem(STORAGE_KEY);
@@ -36,9 +36,9 @@ export function rememberTrustedDevice(expiresAt?: string) {
 
 export function hasActiveTrustedDevice() {
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as
-      | StoredTrustedDevice
-      | null;
+    const stored = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) || 'null',
+    ) as StoredTrustedDevice | null;
     return Boolean(
       stored?.token && stored.expiresAt && new Date(stored.expiresAt).getTime() > Date.now(),
     );

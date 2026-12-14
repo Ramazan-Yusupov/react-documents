@@ -70,8 +70,7 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
     const result: CalendarCell[] = [];
     for (let dayNumber = firstDay; dayNumber <= lastDay; dayNumber += 1) {
       const planDay =
-        dayOverrides[String(dayNumber)] ??
-        template.days.find((item) => item.day === dayNumber);
+        dayOverrides[String(dayNumber)] ?? template.days.find((item) => item.day === dayNumber);
       if (!planDay) continue;
       const date = addDays(origin, dayNumber - 1);
       const { done, total } = requiredProgress(planDay, snapshot);
@@ -88,7 +87,18 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
       });
     }
     return result;
-  }, [activityStartDate, completed, dayOverrides, firstDay, lastDay, microBreaks, origin, quantities, template.days, today]);
+  }, [
+    activityStartDate,
+    completed,
+    dayOverrides,
+    firstDay,
+    lastDay,
+    microBreaks,
+    origin,
+    quantities,
+    template.days,
+    today,
+  ]);
 
   return (
     <Card
@@ -99,28 +109,56 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
       classNameChild="gap-2 p-1"
       headerRight={
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => setView({ selectedMonth, month: shiftMonth(visibleMonth, -1) })}
-            disabled={visibleMonth <= firstMonth} aria-label="Предыдущий месяц"
-            className="flex-center rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30">
+          <button
+            type="button"
+            onClick={() => setView({ selectedMonth, month: shiftMonth(visibleMonth, -1) })}
+            disabled={visibleMonth <= firstMonth}
+            aria-label="Предыдущий месяц"
+            className="flex-center rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+          >
             <FaChevronLeft size={12} />
           </button>
-          <span className="min-w-32 whitespace-nowrap text-center text-xs font-medium text-gray-300">{monthTitle(visibleMonth)}</span>
-          <button type="button" onClick={() => setView({ selectedMonth, month: shiftMonth(visibleMonth, 1) })}
-            disabled={visibleMonth >= lastMonth} aria-label="Следующий месяц"
-            className="flex-center rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30">
+          <span className="min-w-32 whitespace-nowrap text-center text-xs font-medium text-gray-300">
+            {monthTitle(visibleMonth)}
+          </span>
+          <button
+            type="button"
+            onClick={() => setView({ selectedMonth, month: shiftMonth(visibleMonth, 1) })}
+            disabled={visibleMonth >= lastMonth}
+            aria-label="Следующий месяц"
+            className="flex-center rounded-md p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+          >
             <FaChevronRight size={12} />
           </button>
         </div>
       }
     >
-      <Calendar compact cells={cells} selected={selected}
+      <Calendar
+        compact
+        cells={cells}
+        selected={selected}
         today={todayDay >= 1 && todayDay <= template.days.length ? todayDay : undefined}
-        onSelect={onSelect} leading={getIsoWeekday(visibleStart) - 1} weekdays={WEEKDAYS_SHORT} />
+        onSelect={onSelect}
+        leading={getIsoWeekday(visibleStart) - 1}
+        weekdays={WEEKDAYS_SHORT}
+      />
       <div className="flex flex-wrap gap-x-2.5 gap-y-1 text-[10px] text-gray-400">
-        <span className="flex items-center gap-1"><span className="size-1.5 rounded-full bg-green-500" />Выполнен</span>
-        <span className="flex items-center gap-1"><span className="size-1.5 rounded-full bg-yellow-400" />Частично</span>
-        <span className="flex items-center gap-1"><span className="size-1.5 rounded-full bg-red-400" />Пропущен</span>
-        <span className="flex items-center gap-1"><span className="size-1.5 rounded-full bg-gray-500" />Без активности</span>
+        <span className="flex items-center gap-1">
+          <span className="size-1.5 rounded-full bg-green-500" />
+          Выполнен
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="size-1.5 rounded-full bg-yellow-400" />
+          Частично
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="size-1.5 rounded-full bg-red-400" />
+          Пропущен
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="size-1.5 rounded-full bg-gray-500" />
+          Без активности
+        </span>
       </div>
     </Card>
   );

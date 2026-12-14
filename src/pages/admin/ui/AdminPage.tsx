@@ -31,7 +31,7 @@ import {
   toast,
   type CalendarCell,
 } from '@/shared/ui';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   FaBan,
   FaBookOpen,
@@ -306,9 +306,9 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   }[view];
 
   return (
-    <div className="mx-auto w-full max-w-[96rem]">
-      <div className="grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3 lg:sticky lg:top-24">
+    <div className="w-full">
+      <div className="grid items-start lg:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="border border-slate-800 bg-slate-950/70 p-3 lg:sticky lg:top-16 lg:min-h-[calc(100vh-4rem)] lg:rounded-none lg:border-y-0 lg:border-l-0">
           <div className="border-b border-white/10 px-2 pb-4 pt-2">
             <p className="text-xs uppercase tracking-[0.18em] text-blue-400">Управление</p>
             <h1 className="mt-2 text-xl font-bold text-white">Dashboard</h1>
@@ -360,7 +360,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
           </div>
         </aside>
 
-        <section className="min-w-0">
+        <section className="min-w-0 px-3 py-5 sm:px-5 lg:px-7 xl:px-9">
           <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-white/10 pb-4">
             <div>
               <p className="text-xs uppercase tracking-[0.18em] text-gray-500">Админ-панель</p>
@@ -383,6 +383,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
             <AuditList
               key="notifications"
               logs={notifications}
+              users={users}
               isLoading={isLoading}
               selectedUser={null}
               notificationMode
@@ -392,7 +393,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
             />
           ) : view === 'users' ? (
             <>
-              <section className="grid gap-3 rounded-2xl border border-slate-700 bg-slate-950/60 p-4 md:grid-cols-[1fr_180px_180px_auto]">
+              <section className="mb-4 grid gap-3 rounded-2xl border border-slate-700 bg-slate-950/60 p-4 md:grid-cols-[1fr_180px_180px_auto]">
                 <Input
                   aria-label="Поиск пользователей"
                   placeholder="Поиск по email или ID…"
@@ -426,28 +427,14 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
                   Обновить
                 </Button>
               </section>
-              <p className="text-sm text-gray-500">Найдено пользователей: {filteredUsers.length}</p>
-              <div className="flex flex-col gap-3">
-                {isLoading ? (
-                  <p role="status" className="py-8 text-center text-gray-400">
-                    Загрузка…
-                  </p>
-                ) : (
-                  filteredUsers.map((user) => (
-                    <UserRow
-                      key={user.id}
-                      user={user}
-                      actorRole={actorRole}
-                      onLog={openUserLog}
-                      onFiles={requestUserFiles}
-                      onAction={runAction}
-                    />
-                  ))
-                )}
-                {!isLoading && filteredUsers.length === 0 && (
-                  <p className="py-8 text-center text-gray-500">Пользователи не найдены</p>
-                )}
-              </div>
+              <UsersTable
+                users={filteredUsers}
+                isLoading={isLoading}
+                actorRole={actorRole}
+                onLog={openUserLog}
+                onFiles={requestUserFiles}
+                onAction={runAction}
+              />
             </>
           ) : view === 'files' && selectedUser ? (
             <AdminUserFilesPanel
@@ -463,6 +450,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
             <AuditList
               key={selectedUser?.id ?? 'global'}
               logs={logs}
+              users={users}
               isLoading={isLoading}
               selectedUser={selectedUser}
               onBack={
@@ -478,6 +466,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
             <AuditList
               key="security"
               logs={logs}
+              users={users}
               isLoading={isLoading}
               selectedUser={null}
               securityOnly
@@ -997,6 +986,180 @@ function formatBytes(bytes: number) {
   return `${value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
 
+function UsersTable({
+  users,
+  isLoading,
+  actorRole,
+  onLog,
+  onFiles,
+  onAction,
+}: {
+  users: AdminUser[];
+  isLoading: boolean;
+  actorRole: 'admin' | 'superadmin';
+  onLog: (user: AdminUser) => void;
+  onFiles: (user: AdminUser) => void;
+  onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
+}) {
+  if (isLoading)
+    return <p className="py-10 text-center text-sm text-gray-400">Загрузка пользователей…</p>;
+  if (!users.length)
+    return <p className="py-10 text-center text-sm text-gray-500">Пользователи не найдены</p>;
+  return (
+    <>
+      <div className="hidden overflow-x-auto rounded-2xl border border-slate-700 bg-slate-950/60 lg:block">
+        <table className="w-full min-w-[1050px] border-collapse text-left text-sm">
+          <thead className="border-b border-white/10 bg-black/20 text-xs uppercase tracking-wide text-gray-500">
+            <tr>
+              <th className="px-4 py-3">Пользователь</th>
+              <th className="px-4 py-3">Доступ</th>
+              <th className="px-4 py-3">Последний вход</th>
+              <th className="px-4 py-3">Лимиты</th>
+              <th className="px-4 py-3 text-right">Действия</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/10">
+            {users.map((user) => (
+              <UserTableRow
+                key={user.id}
+                user={user}
+                actorRole={actorRole}
+                onLog={onLog}
+                onFiles={onFiles}
+                onAction={onAction}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="grid gap-3 lg:hidden">
+        {users.map((user) => (
+          <UserRow
+            key={user.id}
+            user={user}
+            actorRole={actorRole}
+            onLog={onLog}
+            onFiles={onFiles}
+            onAction={onAction}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function UserTableRow({
+  user,
+  actorRole,
+  onLog,
+  onFiles,
+  onAction,
+}: Parameters<typeof UserRow>[0]) {
+  const protectedUser = user.role === 'superadmin';
+  const changeRole = (role: string) => {
+    if (role === 'user' || role === 'admin')
+      void onAction(() => setAdminUserRole(user.id, role), 'Роль пользователя изменена.');
+  };
+  const ban = () => {
+    const reason = window.prompt('Причина блокировки:')?.trim();
+    if (!reason) return;
+    const days = Number(window.prompt('Количество дней блокировки:', '30'));
+    if (!Number.isFinite(days) || days < 1) return toast.error('Укажите корректный срок.');
+    void onAction(() => banAdminUser(user.id, reason, days), 'Пользователь заблокирован.');
+  };
+  const remove = () => {
+    if (window.confirm(`Удалить аккаунт ${user.email} и связанные файлы?`))
+      void onAction(() => deleteAdminUser(user.id), 'Аккаунт удалён.');
+  };
+  return (
+    <tr className="align-middle transition-colors hover:bg-white/[0.03]">
+      <td className="max-w-[280px] px-4 py-4">
+        <p className="truncate font-semibold text-white" title={user.email}>
+          {user.email}
+        </p>
+        <p className="mt-1 truncate text-[11px] text-gray-600" title={user.id}>
+          {user.id}
+        </p>
+      </td>
+      <td className="px-4 py-4">
+        <div className="flex items-center gap-2">
+          {actorRole === 'superadmin' && !protectedUser ? (
+            <Select
+              value={user.role}
+              onChange={(event) => changeRole(event.target.value)}
+              options={[
+                { value: 'user', label: 'USER' },
+                { value: 'admin', label: 'ADMIN' },
+              ]}
+            />
+          ) : (
+            <Badge
+              text={user.role.toUpperCase()}
+              color={protectedUser ? 'yellow' : user.role === 'admin' ? 'blue' : 'gray'}
+              size="sm"
+            />
+          )}
+          <Badge
+            text={user.status === 'banned' ? 'БЛОК' : 'АКТИВЕН'}
+            color={user.status === 'banned' ? 'red' : 'green'}
+            size="sm"
+          />
+        </div>
+      </td>
+      <td className="whitespace-nowrap px-4 py-4 text-gray-300">{formatDate(user.lastSignInAt)}</td>
+      <td className="px-4 py-4 text-xs text-gray-400">
+        <p>
+          {formatBytes(user.materialStorageLimitBytes)} · файл {formatBytes(user.maxFileSizeBytes)}
+        </p>
+        <p className="mt-1">{user.monthlyConversionLimit} конвертаций/мес.</p>
+      </td>
+      <td className="px-4 py-4">
+        <div className="flex justify-end gap-2">
+          {actorRole === 'superadmin' && !protectedUser && (
+            <QuotaEditor user={user} onAction={onAction} />
+          )}
+          <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
+            Журнал
+          </Button>
+          <Button size="sm" variant="ghost" icon={<FaFolderOpen />} onClick={() => onFiles(user)}>
+            Материалы
+          </Button>
+          {actorRole === 'superadmin' &&
+            !protectedUser &&
+            (user.status === 'banned' ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  void onAction(() => unbanAdminUser(user.id), 'Пользователь разблокирован.')
+                }
+              >
+                Разблокировать
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="dangerOutline"
+                icon={<FaBan />}
+                onClick={ban}
+                aria-label="Заблокировать пользователя"
+              />
+            ))}
+          {actorRole === 'superadmin' && !protectedUser && (
+            <Button
+              size="sm"
+              variant="danger"
+              icon={<FaTrash />}
+              onClick={remove}
+              aria-label="Удалить пользователя"
+            />
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 function UserRow({
   user,
   actorRole,
@@ -1255,6 +1418,7 @@ function UserFact({
 
 function AuditList({
   logs,
+  users,
   isLoading,
   selectedUser,
   onBack,
@@ -1265,6 +1429,7 @@ function AuditList({
   onMarkAllRead,
 }: {
   logs: AuditLog[];
+  users: AdminUser[];
   isLoading: boolean;
   selectedUser: AdminUser | null;
   onBack?: () => void;
@@ -1280,7 +1445,9 @@ function AuditList({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
+  const [selectedLogId, setSelectedLogId] = useState<number | null>(null);
   const pageSize = 10;
+  const userEmails = useMemo(() => new Map(users.map((user) => [user.id, user.email])), [users]);
   const scopedLogs = useMemo(
     () =>
       securityOnly
@@ -1308,8 +1475,10 @@ function AuditList({
     const to = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
     return scopedLogs.filter((log) => {
       const createdAt = new Date(log.created_at).getTime();
-      const searchable =
-        `${eventLabel(log.event_type)} ${log.event_type} ${JSON.stringify(log.details)}`.toLowerCase();
+      const searchable = `${eventLabel(log.event_type)} ${log.event_type} ${resolveAuditEmail(
+        log,
+        userEmails,
+      )} ${JSON.stringify(log.details)}`.toLowerCase();
       return (
         (!normalizedQuery || searchable.includes(normalizedQuery)) &&
         (eventFilter === 'all' || log.event_type === eventFilter) &&
@@ -1318,14 +1487,26 @@ function AuditList({
         (to === null || createdAt <= to)
       );
     });
-  }, [scopedLogs, query, eventFilter, severityFilter, dateFrom, dateTo]);
+  }, [scopedLogs, query, eventFilter, severityFilter, dateFrom, dateTo, userEmails]);
 
   const pageCount = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const visibleLogs = filteredLogs.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const selectedLog = visibleLogs.find((log) => log.id === selectedLogId) ?? null;
+  const severityCounts = useMemo(
+    () => ({
+      total: scopedLogs.length,
+      info: scopedLogs.filter((log) => log.severity === 'info').length,
+      warning: scopedLogs.filter((log) => log.severity === 'warning').length,
+      errors: scopedLogs.filter((log) => log.severity === 'error' || log.severity === 'critical')
+        .length,
+    }),
+    [scopedLogs],
+  );
   const updateFilter = (setter: (value: string) => void, value: string) => {
     setter(value);
     setPage(1);
+    setSelectedLogId(null);
   };
   const clearFilters = () => {
     setQuery('');
@@ -1334,6 +1515,7 @@ function AuditList({
     setDateFrom('');
     setDateTo('');
     setPage(1);
+    setSelectedLogId(null);
   };
   const exportLogs = (format: 'json' | 'csv') => {
     const date = new Date().toISOString().slice(0, 10);
@@ -1345,7 +1527,9 @@ function AuditList({
           ? 'security'
           : 'all';
     const content =
-      format === 'json' ? JSON.stringify(filteredLogs, null, 2) : auditLogsToCsv(filteredLogs);
+      format === 'json'
+        ? JSON.stringify(filteredLogs, null, 2)
+        : auditLogsToCsv(filteredLogs, userEmails);
     const blob = new Blob([content], {
       type: format === 'json' ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8',
     });
@@ -1393,6 +1577,12 @@ function AuditList({
             Назад
           </Button>
         )}
+      </div>
+      <div className="grid grid-cols-2 gap-3 border-b border-white/10 p-4 lg:grid-cols-4">
+        <AuditMetric label="Всего событий" value={severityCounts.total} color="blue" />
+        <AuditMetric label="Информация" value={severityCounts.info} color="gray" />
+        <AuditMetric label="Предупреждения" value={severityCounts.warning} color="yellow" />
+        <AuditMetric label="Ошибки и критические" value={severityCounts.errors} color="red" />
       </div>
       <div className="grid gap-4 border-b border-white/10 p-4">
         <div className="grid gap-3 lg:grid-cols-[1fr_220px_180px]">
@@ -1475,14 +1665,47 @@ function AuditList({
               Страница {currentPage} из {pageCount}
             </p>
           </div>
-          <div className="grid gap-3 p-3 sm:p-4">
-            {visibleLogs.map((log) => (
-              <AuditRow
-                key={log.id}
-                log={log}
-                unread={Boolean(notificationMode && lastReadAt && log.created_at > lastReadAt)}
-              />
-            ))}
+          <div className="p-3 sm:p-4">
+            <div className="overflow-x-auto rounded-xl border border-white/10">
+              <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+                <thead className="bg-black/30 text-xs uppercase tracking-wide text-gray-500">
+                  <tr>
+                    <th className="px-4 py-3">Событие</th>
+                    <th className="px-4 py-3">Дата</th>
+                    <th className="px-4 py-3">Пользователь</th>
+                    <th className="px-4 py-3">Важность</th>
+                    <th className="px-4 py-3 text-right">Детали</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {visibleLogs.map((log) => {
+                    const active = selectedLog?.id === log.id;
+                    const unread = Boolean(
+                      notificationMode && lastReadAt && log.created_at > lastReadAt,
+                    );
+
+                    return (
+                      <Fragment key={log.id}>
+                        <AuditTableRow
+                          log={log}
+                          userEmail={resolveAuditEmail(log, userEmails)}
+                          active={active}
+                          unread={unread}
+                          onClick={() => setSelectedLogId(active ? null : log.id)}
+                        />
+                        {active && (
+                          <tr className="bg-black/10">
+                            <td colSpan={5} className="p-3 sm:p-4">
+                              <AuditRow log={log} unread={unread} />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
           {pageCount > 1 && (
             <div className="flex items-center justify-center gap-3 border-t border-white/10 p-4">
@@ -1490,7 +1713,10 @@ function AuditList({
                 size="sm"
                 variant="secondary"
                 disabled={currentPage === 1}
-                onClick={() => setPage((value) => Math.max(1, value - 1))}
+                onClick={() => {
+                  setPage((value) => Math.max(1, value - 1));
+                  setSelectedLogId(null);
+                }}
               >
                 Назад
               </Button>
@@ -1501,7 +1727,10 @@ function AuditList({
                 size="sm"
                 variant="secondary"
                 disabled={currentPage === pageCount}
-                onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+                onClick={() => {
+                  setPage((value) => Math.min(pageCount, value + 1));
+                  setSelectedLogId(null);
+                }}
               >
                 Далее
               </Button>
@@ -1510,6 +1739,77 @@ function AuditList({
         </>
       )}
     </section>
+  );
+}
+
+function AuditMetric({
+  label,
+  value,
+  color,
+}: {
+  label: string;
+  value: number;
+  color: 'blue' | 'gray' | 'yellow' | 'red';
+}) {
+  const colors = {
+    blue: 'text-blue-300',
+    gray: 'text-gray-300',
+    yellow: 'text-amber-300',
+    red: 'text-red-300',
+  };
+  return (
+    <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-3">
+      <p className="text-[10px] uppercase tracking-wide text-gray-600">{label}</p>
+      <p className={`mt-1 text-xl font-bold ${colors[color]}`}>{value}</p>
+    </div>
+  );
+}
+
+function AuditTableRow({
+  log,
+  userEmail,
+  active,
+  unread,
+  onClick,
+}: {
+  log: AuditLog;
+  userEmail: string;
+  active: boolean;
+  unread: boolean;
+  onClick: () => void;
+}) {
+  const severityColor = {
+    info: 'bg-slate-500',
+    warning: 'bg-amber-400',
+    error: 'bg-red-400',
+    critical: 'bg-red-600',
+  }[log.severity];
+  return (
+    <tr className={active ? 'bg-blue-500/10' : 'transition-colors hover:bg-white/[0.03]'}>
+      <td className="px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span className={`size-2 shrink-0 rounded-full ${severityColor}`} />
+          <span className="font-semibold text-gray-200">{eventLabel(log.event_type)}</span>
+          {unread && <Badge text="НОВОЕ" color="blue" size="sm" />}
+        </div>
+      </td>
+      <td className="whitespace-nowrap px-4 py-3 text-gray-400">{formatDate(log.created_at)}</td>
+      <td className="max-w-[260px] truncate px-4 py-3 text-gray-400" title={userEmail}>
+        {userEmail}
+      </td>
+      <td className="px-4 py-3">
+        <Badge
+          text={log.severity.toUpperCase()}
+          color={log.severity === 'info' ? 'gray' : log.severity === 'warning' ? 'yellow' : 'red'}
+          size="sm"
+        />
+      </td>
+      <td className="px-4 py-3 text-right">
+        <Button size="sm" variant="ghost" onClick={onClick}>
+          {active ? 'Скрыть' : 'Открыть'}
+        </Button>
+      </td>
+    </tr>
   );
 }
 
@@ -1607,19 +1907,45 @@ function detailLabel(key: string) {
   return labels[key] ?? key.replaceAll('_', ' ');
 }
 
-function auditLogsToCsv(logs: AuditLog[]) {
+function auditLogsToCsv(logs: AuditLog[], userEmails: Map<string, string>) {
   const header = ['Дата', 'Событие', 'Важность', 'Инициатор', 'Пользователь', 'Детали'];
   const rows = logs.map((log) => [
     formatDate(log.created_at),
     eventLabel(log.event_type),
     log.severity.toUpperCase(),
-    log.actor_id ?? 'система',
-    log.target_user_id ?? '',
+    resolveAuditEmail(log, userEmails),
+    resolveAuditTargetEmail(log, userEmails),
     JSON.stringify(log.details),
   ]);
   return `\uFEFF${[header, ...rows]
     .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(';'))
     .join('\r\n')}`;
+}
+
+function resolveAuditEmail(log: AuditLog, userEmails: Map<string, string>) {
+  if (log.actor_id) {
+    const actorEmail = userEmails.get(log.actor_id);
+    if (actorEmail) return actorEmail;
+  }
+
+  const emailKeys = ['actor_email', 'email', 'login_or_email', 'target_email', 'user_email'];
+  for (const key of emailKeys) {
+    const value = log.details?.[key];
+    if (typeof value === 'string' && value.includes('@')) return value;
+  }
+
+  if (log.target_user_id) {
+    return userEmails.get(log.target_user_id) ?? 'Неизвестный пользователь';
+  }
+
+  return log.actor_id ? 'Неизвестный пользователь' : 'система';
+}
+
+function resolveAuditTargetEmail(log: AuditLog, userEmails: Map<string, string>) {
+  const targetEmail = log.details?.target_email;
+  if (typeof targetEmail === 'string' && targetEmail.includes('@')) return targetEmail;
+  if (!log.target_user_id) return '';
+  return userEmails.get(log.target_user_id) ?? 'Неизвестный пользователь';
 }
 
 function detailValue(key: string, value: unknown) {

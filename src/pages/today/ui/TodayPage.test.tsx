@@ -107,9 +107,7 @@ describe('страница материалов', () => {
       template: {
         ...template,
         days: template.days.map((day, index) =>
-          index === 0
-            ? { ...day, groups: [], tasks: [], widgets: [], contentOrder: [] }
-            : day,
+          index === 0 ? { ...day, groups: [], tasks: [], widgets: [], contentOrder: [] } : day,
         ),
       },
     });

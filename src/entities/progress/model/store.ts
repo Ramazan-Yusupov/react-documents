@@ -54,7 +54,7 @@ export const useProgressStore = create<ProgressState>()(
       setQuantity: (taskId, value, target) => {
         if (!Number.isSafeInteger(value) || !Number.isSafeInteger(target) || target < 1) return;
         const count = Math.max(0, Math.min(target, value));
-        set(state => {
+        set((state) => {
           const completed = { ...state.completed };
           if (count === target) completed[taskId] ??= new Date().toISOString();
           else delete completed[taskId];

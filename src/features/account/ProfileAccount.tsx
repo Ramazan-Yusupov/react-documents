@@ -98,9 +98,7 @@ function PasswordManager() {
     );
     if (revokeError || revokeData?.error) {
       toast.error(
-        revokeData?.error ||
-          revokeError?.message ||
-          'Не удалось отключить доверенные устройства.',
+        revokeData?.error || revokeError?.message || 'Не удалось отключить доверенные устройства.',
       );
       setBusy(false);
       return;

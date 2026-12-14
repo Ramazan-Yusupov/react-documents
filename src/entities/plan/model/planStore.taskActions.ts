@@ -1,5 +1,11 @@
 import type { PlanContentOrderItem, PlanDay } from './planSchema';
-import type { EditScope, PlanSetState, PlanGetState, TaskInput, TaskUpdate } from './planStore.types';
+import type {
+  EditScope,
+  PlanSetState,
+  PlanGetState,
+  TaskInput,
+  TaskUpdate,
+} from './planStore.types';
 import {
   MAX_TASKS_PER_GROUP,
   appendContentOrder,
@@ -55,24 +61,29 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
 
       if (scope === 'all') {
         set((currentState) =>
-          updateAllDays(currentState, (currentDay) => {
-            if (groupId !== null && !currentDay.groups.some((group) => group.id === groupId)) {
-              return currentDay;
-            }
-            if (groupId !== null && countGroupTasks(currentDay, groupId) >= MAX_TASKS_PER_GROUP) {
-              return currentDay;
-            }
+          updateAllDays(
+            currentState,
+            (currentDay) => {
+              if (groupId !== null && !currentDay.groups.some((group) => group.id === groupId)) {
+                return currentDay;
+              }
+              if (groupId !== null && countGroupTasks(currentDay, groupId) >= MAX_TASKS_PER_GROUP) {
+                return currentDay;
+              }
 
-            const task = createTask(originId, currentDay.day, groupId, input);
-            return {
-              ...currentDay,
-              tasks: [...currentDay.tasks, task],
-              contentOrder:
-                groupId === null
-                  ? appendContentOrder(currentDay, { type: 'task', id: task.id })
-                  : currentDay.contentOrder,
-            };
-          }, getTodayPlanDay(currentState), getEndOfCurrentYearPlanDay(currentState)),
+              const task = createTask(originId, currentDay.day, groupId, input);
+              return {
+                ...currentDay,
+                tasks: [...currentDay.tasks, task],
+                contentOrder:
+                  groupId === null
+                    ? appendContentOrder(currentDay, { type: 'task', id: task.id })
+                    : currentDay.contentOrder,
+              };
+            },
+            getTodayPlanDay(currentState),
+            getEndOfCurrentYearPlanDay(currentState),
+          ),
         );
       } else {
         set((currentState) =>
@@ -93,11 +104,7 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
       return originId;
     },
 
-    addTaskToAllDaysWithGroup: (
-      day: number,
-      groupId: string,
-      input: TaskInput,
-    ): string | null => {
+    addTaskToAllDaysWithGroup: (day: number, groupId: string, input: TaskInput): string | null => {
       if (!input.title.trim()) return null;
 
       const state = get();
@@ -120,19 +127,24 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
 
       const originId = createId();
       set((currentState) =>
-        updateAllDays(currentState, (currentDay) => {
-          const hasGroup = currentDay.groups.some((group) => group.id === groupId);
-          const task = createTask(originId, currentDay.day, groupId, input);
+        updateAllDays(
+          currentState,
+          (currentDay) => {
+            const hasGroup = currentDay.groups.some((group) => group.id === groupId);
+            const task = createTask(originId, currentDay.day, groupId, input);
 
-          return {
-            ...currentDay,
-            groups: hasGroup ? currentDay.groups : [...currentDay.groups, { ...selectedGroup }],
-            tasks: [...currentDay.tasks, task],
-            contentOrder: hasGroup
-              ? currentDay.contentOrder
-              : appendContentOrder(currentDay, { type: 'group', id: groupId }),
-          };
-        }, getTodayPlanDay(currentState), getEndOfCurrentYearPlanDay(currentState)),
+            return {
+              ...currentDay,
+              groups: hasGroup ? currentDay.groups : [...currentDay.groups, { ...selectedGroup }],
+              tasks: [...currentDay.tasks, task],
+              contentOrder: hasGroup
+                ? currentDay.contentOrder
+                : appendContentOrder(currentDay, { type: 'group', id: groupId }),
+            };
+          },
+          getTodayPlanDay(currentState),
+          getEndOfCurrentYearPlanDay(currentState),
+        ),
       );
 
       return originId;
@@ -179,7 +191,12 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
 
       set((currentState) =>
         scope === 'all'
-          ? updateAllDays(currentState, updater, getTodayPlanDay(currentState), getEndOfCurrentYearPlanDay(currentState))
+          ? updateAllDays(
+              currentState,
+              updater,
+              getTodayPlanDay(currentState),
+              getEndOfCurrentYearPlanDay(currentState),
+            )
           : updateOneDay(currentState, day, updater),
       );
     },
@@ -204,17 +221,17 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
 
       set((currentState) =>
         scope === 'all'
-          ? updateAllDays(currentState, updater, getTodayPlanDay(currentState), getEndOfCurrentYearPlanDay(currentState))
+          ? updateAllDays(
+              currentState,
+              updater,
+              getTodayPlanDay(currentState),
+              getEndOfCurrentYearPlanDay(currentState),
+            )
           : updateOneDay(currentState, day, updater),
       );
     },
 
-    moveTask: (
-      day: number,
-      taskId: string,
-      targetGroupId: string | null,
-      targetIndex: number,
-    ) => {
+    moveTask: (day: number, taskId: string, targetGroupId: string | null, targetIndex: number) => {
       set((state) =>
         updateOneDay(state, day, (currentDay) => {
           const sourceTask = currentDay.tasks.find((task) => task.id === taskId);
@@ -269,11 +286,7 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
       );
     },
 
-    moveContent: (
-      day: number,
-      active: PlanContentOrderItem,
-      over: PlanContentOrderItem,
-    ) => {
+    moveContent: (day: number, active: PlanContentOrderItem, over: PlanContentOrderItem) => {
       set((state) =>
         updateOneDay(state, day, (currentDay) => {
           const contentOrder = [...(currentDay.contentOrder ?? [])];

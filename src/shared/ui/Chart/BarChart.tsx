@@ -17,7 +17,9 @@ const BarChartPlot = lazy(() => import('./BarChartPlot'));
 
 export function BarChart(props: BarChartProps) {
   return (
-    <Suspense fallback={<div className={props.className} style={{ height: props.height ?? 160 }} />}>
+    <Suspense
+      fallback={<div className={props.className} style={{ height: props.height ?? 160 }} />}
+    >
       <BarChartPlot {...props} />
     </Suspense>
   );

@@ -101,13 +101,7 @@ export function DayBoardView({ day, planDay, onAddWidget }: DayBoardViewProps) {
             size="sm"
             variant="ghost"
             icon={allItemsCollapsed ? <FaChevronDown /> : <FaChevronUp />}
-            onClick={() =>
-              setCollapsedForDay(
-                day,
-                collapsibleIds,
-                !allItemsCollapsed,
-              )
-            }
+            onClick={() => setCollapsedForDay(day, collapsibleIds, !allItemsCollapsed)}
           >
             {allItemsCollapsed ? 'Развернуть все' : 'Свернуть все'}
           </Button>

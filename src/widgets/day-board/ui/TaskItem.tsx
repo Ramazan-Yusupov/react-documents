@@ -17,8 +17,10 @@ export function TaskItem({
   highlighted = false,
 }: TaskItemProps) {
   return (
-    <div data-search-highlight={highlighted ? 'true' : undefined}
-      className={`flex min-w-0 items-start gap-2 ${className} ${highlighted ? 'search-target-highlight' : ''}`}>
+    <div
+      data-search-highlight={highlighted ? 'true' : undefined}
+      className={`flex min-w-0 items-start gap-2 ${className} ${highlighted ? 'search-target-highlight' : ''}`}
+    >
       <div className="min-w-0 flex-1">
         <ToggleTask task={task} day={day} />
       </div>

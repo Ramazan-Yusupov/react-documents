@@ -19,14 +19,15 @@ export function DayGoalWidget({
   onCollapseToggle,
 }: DayGoalWidgetProps) {
   const [draft, setDraft] = useState<string | null>(null);
-  const updateWidget = usePlanStore(state => state.updateWidget);
+  const updateWidget = usePlanStore((state) => state.updateWidget);
   const { goal } = widget;
   const edit = () => setDraft(goal?.title ?? '');
 
   function save() {
     const title = draft?.trim();
     if (!title) return;
-    if (title !== goal?.title) updateWidget(day, widget.id, { goal: { title, done: false } }, 'day');
+    if (title !== goal?.title)
+      updateWidget(day, widget.id, { goal: { title, done: false } }, 'day');
     setDraft(null);
   }
 
@@ -57,22 +58,67 @@ export function DayGoalWidget({
         )}
         {onDeleteClick && (
           <div className="flex shrink-0 gap-1">
-            {goal && <IconButton size="sm" variant="ghost" ariaLabel="Редактировать цель дня" icon={<FaPen />} onClick={edit} />}
-            <IconButton size="sm" variant="dangerGhost" ariaLabel="Удалить виджет Цель дня" icon={<FaTrash />} onClick={onDeleteClick} />
+            {goal && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                ariaLabel="Редактировать цель дня"
+                icon={<FaPen />}
+                onClick={edit}
+              />
+            )}
+            <IconButton
+              size="sm"
+              variant="dangerGhost"
+              ariaLabel="Удалить виджет Цель дня"
+              icon={<FaTrash />}
+              onClick={onDeleteClick}
+            />
           </div>
         )}
       </div>
-      {!collapsed && (goal ? (
-        <div className="min-w-0 wrap-anywhere">
-          <Checkbox label={goal.title} checked={goal.done} disabled={!onDeleteClick}
-            onChange={event => updateWidget(day, widget.id, { goal: { ...goal, done: event.target.checked } }, 'day')} />
-        </div>
-      ) : onDeleteClick && <Button size="sm" onClick={edit}>Задать цель</Button>)}
+      {!collapsed &&
+        (goal ? (
+          <div className="min-w-0 wrap-anywhere">
+            <Checkbox
+              label={goal.title}
+              checked={goal.done}
+              disabled={!onDeleteClick}
+              onChange={(event) =>
+                updateWidget(
+                  day,
+                  widget.id,
+                  { goal: { ...goal, done: event.target.checked } },
+                  'day',
+                )
+              }
+            />
+          </div>
+        ) : (
+          onDeleteClick && (
+            <Button size="sm" onClick={edit}>
+              Задать цель
+            </Button>
+          )
+        ))}
       {draft !== null && (
         <Modal open onClose={() => setDraft(null)} title="Цель дня">
-          <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); save(); }}>
-            <Input label="Моя цель" autoFocus value={draft} onChange={event => setDraft(event.target.value)} />
-            <Button type="submit" variant="primary" disabled={!draft.trim()}>Сохранить</Button>
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              save();
+            }}
+          >
+            <Input
+              label="Моя цель"
+              autoFocus
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <Button type="submit" variant="primary" disabled={!draft.trim()}>
+              Сохранить
+            </Button>
           </form>
         </Modal>
       )}

@@ -1,4 +1,11 @@
-import type { MaterialFile, PlanContentOrderItem, PlanWidgetType, UserPlanData, PlanTask, PlanWidget } from './planSchema';
+import type {
+  MaterialFile,
+  PlanContentOrderItem,
+  PlanWidgetType,
+  UserPlanData,
+  PlanTask,
+  PlanWidget,
+} from './planSchema';
 
 export type EditScope = 'all' | 'day';
 
@@ -26,14 +33,29 @@ export interface PlanActions {
   updateGroup: (day: number, groupId: string, title: string, scope: EditScope) => void;
   deleteGroup: (day: number, groupId: string, scope: EditScope) => void;
 
-  addTask: (day: number, groupId: string | null, input: TaskInput, scope: EditScope) => string | null;
+  addTask: (
+    day: number,
+    groupId: string | null,
+    input: TaskInput,
+    scope: EditScope,
+  ) => string | null;
   addTaskToAllDaysWithGroup: (day: number, groupId: string, input: TaskInput) => string | null;
   updateTask: (day: number, taskId: string, updates: TaskUpdate, scope: EditScope) => void;
   deleteTask: (day: number, taskId: string, scope: EditScope) => void;
-  moveTask: (day: number, taskId: string, targetGroupId: string | null, targetIndex: number) => void;
+  moveTask: (
+    day: number,
+    taskId: string,
+    targetGroupId: string | null,
+    targetIndex: number,
+  ) => void;
   moveContent: (day: number, active: PlanContentOrderItem, over: PlanContentOrderItem) => void;
 
-  addWidget: (day: number, type: PlanWidgetType, scope: EditScope, initial?: Partial<Pick<PlanWidget, 'notes' | 'goal'>>) => string | null;
+  addWidget: (
+    day: number,
+    type: PlanWidgetType,
+    scope: EditScope,
+    initial?: Partial<Pick<PlanWidget, 'notes' | 'goal'>>,
+  ) => string | null;
   updateWidget: (day: number, widgetId: string, updates: WidgetUpdate, scope: EditScope) => void;
   updateWidgetNotes: (day: number, widgetId: string, notes: string) => void;
   deleteWidget: (day: number, widgetId: string, scope: EditScope) => void;

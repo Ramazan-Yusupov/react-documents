@@ -73,8 +73,11 @@ export function validateBackup(value: unknown): value is BackupData {
     typeof progress.startDate === 'string' &&
     isRecord(progress.completed) &&
     isRecord(progress.microBreaks) &&
-    (progress.quantities === undefined || (isRecord(progress.quantities) &&
-      Object.values(progress.quantities).every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)));
+    (progress.quantities === undefined ||
+      (isRecord(progress.quantities) &&
+        Object.values(progress.quantities).every(
+          (n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0,
+        )));
 
   const validSettings =
     isRecord(settings.rewards) &&

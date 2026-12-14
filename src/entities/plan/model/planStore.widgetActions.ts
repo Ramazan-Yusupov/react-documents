@@ -13,7 +13,12 @@ import {
 
 export function createPlanWidgetActions(set: PlanSetState, get: PlanGetState) {
   return {
-    addWidget: (day: number, type: PlanWidgetType, scope: EditScope, initial?: Partial<Pick<PlanWidget, 'notes' | 'goal'>>): string | null => {
+    addWidget: (
+      day: number,
+      type: PlanWidgetType,
+      scope: EditScope,
+      initial?: Partial<Pick<PlanWidget, 'notes' | 'goal'>>,
+    ): string | null => {
       const selectedDay = getDay(get(), day);
       if (!selectedDay) return null;
 
@@ -41,33 +46,33 @@ export function createPlanWidgetActions(set: PlanSetState, get: PlanGetState) {
       const seriesId = createId();
 
       set((state) =>
-        updateAllDays(state, (currentDay) => {
-          const widget: PlanWidget = {
-            id: createId(),
-            seriesId,
-            type,
-            enabled: true,
-            notes: '',
-            ...initial,
-          };
+        updateAllDays(
+          state,
+          (currentDay) => {
+            const widget: PlanWidget = {
+              id: createId(),
+              seriesId,
+              type,
+              enabled: true,
+              notes: '',
+              ...initial,
+            };
 
-          return {
-            ...currentDay,
-            widgets: [...(currentDay.widgets ?? []), widget],
-            contentOrder: appendContentOrder(currentDay, { type: 'widget', id: widget.id }),
-          };
-        }, getTodayPlanDay(state), getEndOfCurrentYearPlanDay(state)),
+            return {
+              ...currentDay,
+              widgets: [...(currentDay.widgets ?? []), widget],
+              contentOrder: appendContentOrder(currentDay, { type: 'widget', id: widget.id }),
+            };
+          },
+          getTodayPlanDay(state),
+          getEndOfCurrentYearPlanDay(state),
+        ),
       );
 
       return seriesId;
     },
 
-    updateWidget: (
-      day: number,
-      widgetId: string,
-      updates: WidgetUpdate,
-      scope: EditScope,
-    ) => {
+    updateWidget: (day: number, widgetId: string, updates: WidgetUpdate, scope: EditScope) => {
       const selectedDay = getDay(get(), day);
       const selectedWidget = selectedDay?.widgets?.find((widget) => widget.id === widgetId);
       if (!selectedWidget) return;

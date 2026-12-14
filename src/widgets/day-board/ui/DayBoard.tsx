@@ -24,11 +24,5 @@ export function DayBoard({ day }: DayBoardProps) {
 
   const handleAddWidget = (type: PlanWidgetType, scope: EditScope) => addWidget(day, type, scope);
 
-  return (
-    <DayBoardView
-      day={day}
-      planDay={planDay}
-      onAddWidget={handleAddWidget}
-    />
-  );
+  return <DayBoardView day={day} planDay={planDay} onAddWidget={handleAddWidget} />;
 }

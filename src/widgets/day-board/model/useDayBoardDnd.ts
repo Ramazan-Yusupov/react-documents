@@ -75,7 +75,9 @@ export function useDayBoardDnd({ day, planDay, contentOrder }: UseDayBoardDndPro
       return;
     }
 
-    const activeItem = contentOrder.find((item) => getContentSortableId(item) === String(active.id));
+    const activeItem = contentOrder.find(
+      (item) => getContentSortableId(item) === String(active.id),
+    );
 
     const overItem = contentOrder.find((item) => getContentSortableId(item) === String(over.id));
 

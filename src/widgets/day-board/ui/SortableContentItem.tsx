@@ -14,7 +14,11 @@ interface SortableContentItemProps {
   highlighted?: boolean;
 }
 
-export function SortableContentItem({ item, children, highlighted = false }: SortableContentItemProps) {
+export function SortableContentItem({
+  item,
+  children,
+  highlighted = false,
+}: SortableContentItemProps) {
   const {
     attributes,
     listeners,

@@ -33,8 +33,14 @@ export function GroupEditor({
   const [title, setTitle] = useState(group?.title ?? '');
   const [itemsText, setItemsText] = useState('');
   const titleField = (
-    <Input label="Название карточки" placeholder="Например, Учёба" value={title}
-      onChange={event => setTitle(event.target.value)} autoFocus={!onFinishCreation} maxLength={40} />
+    <Input
+      label="Название карточки"
+      placeholder="Например, Учёба"
+      value={title}
+      onChange={(event) => setTitle(event.target.value)}
+      autoFocus={!onFinishCreation}
+      maxLength={40}
+    />
   );
   const isAddOpen = open ?? mode === 'add';
 
@@ -63,39 +69,67 @@ export function GroupEditor({
     if (!group) return;
 
     const state = usePlanStore.getState();
-    const days = scope === 'all'
-      ? [...state.template.days, ...Object.values(state.dayOverrides)]
-      : [state.dayOverrides[String(day)] ?? state.template.days.find((item) => item.day === day)]
-          .filter((item) => item !== undefined);
-    const fileIds = [...new Set(days.flatMap((item) => item.tasks
-      .filter((task) => task.groupId === group.id)
-      .flatMap((task) => (task.files ?? []).map((file) => file.id))))];
+    const days =
+      scope === 'all'
+        ? [...state.template.days, ...Object.values(state.dayOverrides)]
+        : [
+            state.dayOverrides[String(day)] ?? state.template.days.find((item) => item.day === day),
+          ].filter((item) => item !== undefined);
+    const fileIds = [
+      ...new Set(
+        days.flatMap((item) =>
+          item.tasks
+            .filter((task) => task.groupId === group.id)
+            .flatMap((task) => (task.files ?? []).map((file) => file.id)),
+        ),
+      ),
+    ];
 
     deleteGroup(day, group.id, scope);
     close();
-    if (fileIds.length) void deleteMaterialFiles(fileIds).catch(() => {
-      toast.error('Карточка удалена, но не все файлы удалось удалить из облака.');
-    });
+    if (fileIds.length)
+      void deleteMaterialFiles(fileIds).catch(() => {
+        toast.error('Карточка удалена, но не все файлы удалось удалить из облака.');
+      });
   };
 
   if (onFinishCreation && !group) {
-    const items = itemsText.split('\n').map(line => line.trim()).filter(Boolean);
-    const invalid = items.length > 50 || items.some(item => item.length > 100);
+    const items = itemsText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const invalid = items.length > 50 || items.some((item) => item.length > 100);
     return (
       <>
         {titleField}
         <label className="grid gap-2 text-sm">
           Материалы карточки (по одному на строку)
-          <textarea rows={4} className="rounded-xl border border-white/15 bg-transparent p-3"
-            value={itemsText} onChange={event => setItemsText(event.target.value)} />
+          <textarea
+            rows={4}
+            className="rounded-xl border border-white/15 bg-transparent p-3"
+            value={itemsText}
+            onChange={(event) => setItemsText(event.target.value)}
+          />
         </label>
         {invalid && <p role="alert">До 50 материалов, до 100 символов в названии каждого.</p>}
-        <CreationPreview day={day} disabled={!title.trim() || invalid} onCancel={onFinishCreation}
-          onAdd={() => { if (addGroup(day, title, 'day', items)) onFinishCreation(); }}>
-          <p>{title.trim() || 'Новая карточка'} · 0/{items.length}</p>
-          {!!items.length && <ul className="list-inside list-disc text-sm text-gray-400">
-            {items.map((item, index) => <li key={index}>{item}</li>)}
-          </ul>}
+        <CreationPreview
+          day={day}
+          disabled={!title.trim() || invalid}
+          onCancel={onFinishCreation}
+          onAdd={() => {
+            if (addGroup(day, title, 'day', items)) onFinishCreation();
+          }}
+        >
+          <p>
+            {title.trim() || 'Новая карточка'} · 0/{items.length}
+          </p>
+          {!!items.length && (
+            <ul className="list-inside list-disc text-sm text-gray-400">
+              {items.map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+          )}
         </CreationPreview>
       </>
     );

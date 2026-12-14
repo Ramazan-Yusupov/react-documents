@@ -54,7 +54,9 @@ export function AdminUserFilesPanel({
       })
       .catch((error: unknown) => {
         if (active)
-          toast.error(error instanceof Error ? error.message : 'Не удалось получить список файлов.');
+          toast.error(
+            error instanceof Error ? error.message : 'Не удалось получить список файлов.',
+          );
       })
       .finally(() => active && setIsLoading(false));
     return () => {
@@ -116,8 +118,8 @@ export function AdminUserFilesPanel({
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-white">{selected.name}</p>
                   <p className="mt-1 text-xs text-gray-500">
-                    {selected.groupTitle || 'Без карточки'} · {selected.materialTitle || 'Материал'} ·{' '}
-                    {formatFileDate(selected.dayDate)} · {formatBytes(selected.size)}
+                    {selected.groupTitle || 'Без карточки'} · {selected.materialTitle || 'Материал'}{' '}
+                    · {formatFileDate(selected.dayDate)} · {formatBytes(selected.size)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -144,7 +146,12 @@ export function AdminUserFilesPanel({
                   </Button>
                 </div>
               </div>
-              <AdminFilePreview key={selected.id} userId={user.id} file={selected} reason={reason} />
+              <AdminFilePreview
+                key={selected.id}
+                userId={user.id}
+                file={selected}
+                reason={reason}
+              />
             </>
           ) : (
             <div className="flex min-h-96 items-center justify-center text-center text-gray-500">
@@ -160,7 +167,9 @@ export function AdminUserFilesPanel({
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <p className="my-3 text-xs text-gray-500">Показано: {filtered.length} из {total}</p>
+          <p className="my-3 text-xs text-gray-500">
+            Показано: {filtered.length} из {total}
+          </p>
           <div className="scrollbar-styled max-h-[60dvh] space-y-1 overflow-y-auto pr-1">
             {filtered.map((file, index) => (
               <button
@@ -169,10 +178,14 @@ export function AdminUserFilesPanel({
                 onClick={() => setSelectedId(file.id)}
                 className={`flex w-full min-w-0 items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition ${file.id === selected?.id ? 'border-blue-400 bg-blue-500/15 text-white' : 'border-transparent text-gray-300 hover:border-slate-700 hover:bg-white/5'}`}
               >
-                <span className="w-5 shrink-0 text-right text-[10px] text-gray-600">{index + 1}</span>
+                <span className="w-5 shrink-0 text-right text-[10px] text-gray-600">
+                  {index + 1}
+                </span>
                 <FileTypeIcon file={file} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate" title={file.name}>{file.name}</span>
+                  <span className="block truncate" title={file.name}>
+                    {file.name}
+                  </span>
                   <span className="block truncate text-[10px] text-gray-500">
                     {file.materialTitle || 'Материал'} · {formatFileDate(file.dayDate)}
                   </span>
@@ -223,7 +236,8 @@ function AdminFilePreview({
         if (!active) return;
         setBlob(value);
         if (isPlainText(materialFile)) setText(await value.text());
-        if (isConvertible(materialFile)) setConverted(await convertFileForPreview(materialFile, value));
+        if (isConvertible(materialFile))
+          setConverted(await convertFileForPreview(materialFile, value));
       })
       .catch((cause: unknown) => {
         if (!active || controller.signal.aborted) return;
@@ -239,31 +253,80 @@ function AdminFilePreview({
 
   const kind = getFileKind(materialFile);
   const previewBlob = useMemo(
-    () => blob && kind === 'pdf' && blob.type !== 'application/pdf' ? new Blob([blob], { type: 'application/pdf' }) : blob,
+    () =>
+      blob && kind === 'pdf' && blob.type !== 'application/pdf'
+        ? new Blob([blob], { type: 'application/pdf' })
+        : blob,
     [blob, kind],
   );
   const url = useMemo(() => (previewBlob ? URL.createObjectURL(previewBlob) : ''), [previewBlob]);
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url],
+  );
 
   if (blob === undefined) return <PreviewState text="Безопасная загрузка файла…" />;
   if (!blob) return <PreviewState text={error || 'Файл недоступен или уже удалён.'} danger />;
 
   const tiff = /\.tiff?$/i.test(file.name) || file.type.toLowerCase() === 'image/tiff';
-  const direct = ['pdf', 'image', 'audio', 'video', 'archive'].includes(kind) ||
-    isBrowserPresentationFile(materialFile) || isPlainText(materialFile) || isConvertible(materialFile);
+  const direct =
+    ['pdf', 'image', 'audio', 'video', 'archive'].includes(kind) ||
+    isBrowserPresentationFile(materialFile) ||
+    isPlainText(materialFile) ||
+    isConvertible(materialFile);
   return (
     <div className="flex flex-col gap-3">
-      {kind === 'pdf' && <iframe src={url} title={`Предпросмотр ${file.name}`} className="h-[65dvh] min-h-96 w-full rounded-xl border-0 bg-white" />}
-      {kind === 'image' && !tiff && <div className="flex h-[65dvh] min-h-96 items-center justify-center rounded-xl bg-slate-900 p-3"><img src={url} alt={file.name} className="max-h-full max-w-full object-contain" /></div>}
-      {tiff && <Suspense fallback={<PreviewState text="Загрузка TIFF…" />}><TiffPreview blob={blob} name={file.name} /></Suspense>}
-      {kind === 'archive' && <Suspense fallback={<PreviewState text="Чтение архива…" />}><ArchivePreview blob={blob} /></Suspense>}
-      {kind === 'audio' && <div className="flex min-h-72 items-center rounded-xl bg-slate-900 p-6"><audio controls src={url} className="w-full" /></div>}
-      {kind === 'video' && <div className="flex h-[65dvh] min-h-96 items-center justify-center rounded-xl bg-black"><video controls src={url} className="max-h-full max-w-full" /></div>}
-      {isBrowserPresentationFile(materialFile) && <Suspense fallback={<PreviewState text="Загрузка презентации…" />}><PresentationPreview blob={blob} /></Suspense>}
-      {isPlainText(materialFile) && <pre className="scrollbar-styled max-h-[65dvh] min-h-72 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-900 p-4 text-sm text-slate-200">{text}</pre>}
-      {isConvertible(materialFile) && converted === undefined && <PreviewState text="Преобразование документа…" />}
+      {kind === 'pdf' && (
+        <iframe
+          src={url}
+          title={`Предпросмотр ${file.name}`}
+          className="h-[65dvh] min-h-96 w-full rounded-xl border-0 bg-white"
+        />
+      )}
+      {kind === 'image' && !tiff && (
+        <div className="flex h-[65dvh] min-h-96 items-center justify-center rounded-xl bg-slate-900 p-3">
+          <img src={url} alt={file.name} className="max-h-full max-w-full object-contain" />
+        </div>
+      )}
+      {tiff && (
+        <Suspense fallback={<PreviewState text="Загрузка TIFF…" />}>
+          <TiffPreview blob={blob} name={file.name} />
+        </Suspense>
+      )}
+      {kind === 'archive' && (
+        <Suspense fallback={<PreviewState text="Чтение архива…" />}>
+          <ArchivePreview blob={blob} />
+        </Suspense>
+      )}
+      {kind === 'audio' && (
+        <div className="flex min-h-72 items-center rounded-xl bg-slate-900 p-6">
+          <audio controls src={url} className="w-full" />
+        </div>
+      )}
+      {kind === 'video' && (
+        <div className="flex h-[65dvh] min-h-96 items-center justify-center rounded-xl bg-black">
+          <video controls src={url} className="max-h-full max-w-full" />
+        </div>
+      )}
+      {isBrowserPresentationFile(materialFile) && (
+        <Suspense fallback={<PreviewState text="Загрузка презентации…" />}>
+          <PresentationPreview blob={blob} />
+        </Suspense>
+      )}
+      {isPlainText(materialFile) && (
+        <pre className="scrollbar-styled max-h-[65dvh] min-h-72 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-900 p-4 text-sm text-slate-200">
+          {text}
+        </pre>
+      )}
+      {isConvertible(materialFile) && converted === undefined && (
+        <PreviewState text="Преобразование документа…" />
+      )}
       {converted && <ConvertedPreview preview={converted} />}
-      {!direct && <PreviewState text="Для этого формата доступно только безопасное скачивание оригинала." />}
+      {!direct && (
+        <PreviewState text="Для этого формата доступно только безопасное скачивание оригинала." />
+      )}
     </div>
   );
 }
@@ -273,11 +336,20 @@ function isPlainText(file: MaterialFile) {
 }
 
 function isConvertible(file: MaterialFile) {
-  return isMarkdownFile(file) || isDocxFile(file) || isLegacyDocFile(file) || isSpreadsheetFile(file);
+  return (
+    isMarkdownFile(file) || isDocxFile(file) || isLegacyDocFile(file) || isSpreadsheetFile(file)
+  );
 }
 
 function PreviewState({ text, danger = false }: { text: string; danger?: boolean }) {
-  return <div role={danger ? 'alert' : 'status'} className={`flex min-h-72 items-center justify-center rounded-xl border border-dashed p-6 text-center ${danger ? 'border-red-500/40 text-red-300' : 'border-slate-700 text-gray-400'}`}>{text}</div>;
+  return (
+    <div
+      role={danger ? 'alert' : 'status'}
+      className={`flex min-h-72 items-center justify-center rounded-xl border border-dashed p-6 text-center ${danger ? 'border-red-500/40 text-red-300' : 'border-slate-700 text-gray-400'}`}
+    >
+      {text}
+    </div>
+  );
 }
 
 function formatBytes(bytes: number) {
@@ -285,7 +357,10 @@ function formatBytes(bytes: number) {
   const units = ['КБ', 'МБ', 'ГБ'];
   let value = bytes / 1024;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
   return `${value.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
 

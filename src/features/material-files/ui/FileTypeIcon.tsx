@@ -40,6 +40,7 @@ interface FileTypeIconProps {
 export function FileTypeIcon({ file, className, size = 16 }: FileTypeIconProps) {
   const visual = VISUALS[getFileKind(file)];
   const Icon = visual.icon;
-  return <Icon aria-hidden="true" size={size} className={cn('shrink-0', visual.className, className)} />;
+  return (
+    <Icon aria-hidden="true" size={size} className={cn('shrink-0', visual.className, className)} />
+  );
 }
-

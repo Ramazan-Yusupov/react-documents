@@ -22,7 +22,9 @@ export function DragPreviewContent({ item, day, planDay }: DragPreviewContentPro
     const tasks = getGroupTasks(planDay.tasks, group.id);
 
     return (
-      <div inert><GroupContentItem day={day} group={group} tasks={tasks} /></div>
+      <div inert>
+        <GroupContentItem day={day} group={group} tasks={tasks} />
+      </div>
     );
   }
 
@@ -44,13 +46,17 @@ export function DragPreviewContent({ item, day, planDay }: DragPreviewContentPro
   if (widget.type === 'day-goal') return <DayGoalWidget day={day} widget={widget} />;
   return (
     <Card classNameMain="border-2 border-dotted border-amber-600 rounded-2xl p-4 pl-10">
-      <Typography className="min-w-0 truncate" as="h6" align="start" tone="accent" text="Заметки дня" />
+      <Typography
+        className="min-w-0 truncate"
+        as="h6"
+        align="start"
+        tone="accent"
+        text="Заметки дня"
+      />
 
       <div className="mt-3">
         {widget.notes.trim() ? (
-          <p className="whitespace-pre-wrap wrap-anywhere text-sm text-slate-300">
-            {widget.notes}
-          </p>
+          <p className="whitespace-pre-wrap wrap-anywhere text-sm text-slate-300">{widget.notes}</p>
         ) : (
           <Typography align="start" tone="muted">
             Пока нет заметок.

@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { FaPlus, FaXmark } from 'react-icons/fa6';
-import { planWidgetTitles, type EditScope, type PlanDay, type PlanWidgetType } from '@/entities/plan';
+import {
+  planWidgetTitles,
+  type EditScope,
+  type PlanDay,
+  type PlanWidgetType,
+} from '@/entities/plan';
 import { Button, IconButton, Select } from '@/shared/ui';
 import { GroupEditor, TaskEditor } from '@/features/edit-plan-items';
 

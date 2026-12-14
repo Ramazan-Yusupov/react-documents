@@ -142,17 +142,19 @@ export function PlanWidgetItem({ day, widget, highlighted = false }: PlanWidgetI
             </div>
           </div>
 
-          {!collapsed && <div className="mt-3">
-            {widget.notes.trim() ? (
-              <p className="whitespace-pre-wrap wrap-anywhere text-sm text-slate-300">
-                {widget.notes}
-              </p>
-            ) : (
-              <Typography align="start" tone="muted">
-                Пока нет заметок. Нажми «Редактировать», чтобы добавить текст.
-              </Typography>
-            )}
-          </div>}
+          {!collapsed && (
+            <div className="mt-3">
+              {widget.notes.trim() ? (
+                <p className="whitespace-pre-wrap wrap-anywhere text-sm text-slate-300">
+                  {widget.notes}
+                </p>
+              ) : (
+                <Typography align="start" tone="muted">
+                  Пока нет заметок. Нажми «Редактировать», чтобы добавить текст.
+                </Typography>
+              )}
+            </div>
+          )}
         </Card>
       )}
 
@@ -176,12 +178,7 @@ export function PlanWidgetItem({ day, widget, highlighted = false }: PlanWidgetI
         </div>
       </Modal>
 
-      <Modal
-        open={isNotesEditorOpen}
-        onClose={closeNotes}
-        title="Заметки дня"
-        size="lg"
-      >
+      <Modal open={isNotesEditorOpen} onClose={closeNotes} title="Заметки дня" size="lg">
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-2">
             <span className="text-sm font-medium text-slate-300">Текст заметки</span>
@@ -200,7 +197,12 @@ export function PlanWidgetItem({ day, widget, highlighted = false }: PlanWidgetI
           </Typography>
 
           <div className="flex flex-col gap-2">
-            <Button fullWidth variant="dangerOutline" onClick={() => changeNotes('')} disabled={!notesDraft}>
+            <Button
+              fullWidth
+              variant="dangerOutline"
+              onClick={() => changeNotes('')}
+              disabled={!notesDraft}
+            >
               Очистить заметки
             </Button>
 

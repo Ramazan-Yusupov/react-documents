@@ -1,19 +1,36 @@
 import type { PlanDay, PlanGroup } from './planSchema';
 import type { EditScope, PlanSetState, PlanGetState } from './planStore.types';
-import { appendContentOrder, createId, createTask, getEndOfCurrentYearPlanDay, getTodayPlanDay, MAX_TASKS_PER_GROUP, updateAllDays, updateOneDay } from './planStore.helpers';
+import {
+  appendContentOrder,
+  createId,
+  createTask,
+  getEndOfCurrentYearPlanDay,
+  getTodayPlanDay,
+  MAX_TASKS_PER_GROUP,
+  updateAllDays,
+  updateOneDay,
+} from './planStore.helpers';
 
 export function createPlanGroupActions(set: PlanSetState, _get: PlanGetState) {
   return {
     addGroup: (day: number, title: string, scope: EditScope, taskTitles: string[] = []): string => {
       const normalizedTitle = title.trim();
-      if (!normalizedTitle || taskTitles.length > MAX_TASKS_PER_GROUP || taskTitles.some(t => !t.trim() || t.trim().length > 100)) return '';
+      if (
+        !normalizedTitle ||
+        taskTitles.length > MAX_TASKS_PER_GROUP ||
+        taskTitles.some((t) => !t.trim() || t.trim().length > 100)
+      )
+        return '';
 
       const group: PlanGroup = { id: createId(), title: normalizedTitle, checklist: true };
-      const items = taskTitles.map(title => ({ originId: createId(), title }));
+      const items = taskTitles.map((title) => ({ originId: createId(), title }));
       const updater = (currentDay: PlanDay): PlanDay => ({
         ...currentDay,
         groups: [...currentDay.groups, group],
-        tasks: [...currentDay.tasks, ...items.map(item => createTask(item.originId, currentDay.day, group.id, item))],
+        tasks: [
+          ...currentDay.tasks,
+          ...items.map((item) => createTask(item.originId, currentDay.day, group.id, item)),
+        ],
         contentOrder: appendContentOrder(currentDay, { type: 'group', id: group.id }),
       });
 

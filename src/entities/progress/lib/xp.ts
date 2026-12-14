@@ -27,12 +27,23 @@ export interface XpConfig {
   dayBonus: number;
 }
 
-export function taskQuantity(task: TaskLike, snapshot: Pick<ProgressSnapshot, 'completed' | 'quantities'>) {
-  return Math.min(task.target ?? 0, snapshot.quantities?.[task.id] ?? (snapshot.completed[task.id] ? task.target ?? 0 : 0));
+export function taskQuantity(
+  task: TaskLike,
+  snapshot: Pick<ProgressSnapshot, 'completed' | 'quantities'>,
+) {
+  return Math.min(
+    task.target ?? 0,
+    snapshot.quantities?.[task.id] ?? (snapshot.completed[task.id] ? (task.target ?? 0) : 0),
+  );
 }
 
-export function isTaskComplete(task: TaskLike, snapshot: Pick<ProgressSnapshot, 'completed' | 'quantities'>) {
-  return task.target ? taskQuantity(task, snapshot) === task.target : Boolean(snapshot.completed[task.id]);
+export function isTaskComplete(
+  task: TaskLike,
+  snapshot: Pick<ProgressSnapshot, 'completed' | 'quantities'>,
+) {
+  return task.target
+    ? taskQuantity(task, snapshot) === task.target
+    : Boolean(snapshot.completed[task.id]);
 }
 
 export function taskXp(task: TaskLike, snapshot: ProgressSnapshot): number {
