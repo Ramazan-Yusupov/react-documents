@@ -4,6 +4,7 @@ import {
   activateSuperadmin,
   banAdminUser,
   deleteAdminUser,
+  getAdminAnalytics,
   getAdminStats,
   getAdminNotifications,
   getAdminUsers,
@@ -14,11 +15,22 @@ import {
   setAdminUserRole,
   unbanAdminUser,
   type AdminUser,
+  type AdminAnalytics,
   type AdminStats,
   type AuditLog,
 } from '@/features/admin';
 import { PAGES } from '@/shared/config';
-import { Badge, Button, Input, Modal, Select, toast } from '@/shared/ui';
+import {
+  Badge,
+  BarChart,
+  Button,
+  Calendar,
+  Input,
+  Modal,
+  Select,
+  toast,
+  type CalendarCell,
+} from '@/shared/ui';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   FaBan,
@@ -53,10 +65,11 @@ export function AdminPage() {
 }
 
 function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'superadmin'> }) {
-  const [view, setView] = useState<View>('users');
+  const [view, setView] = useState<View>('stats');
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [notifications, setNotifications] = useState<AuditLog[]>([]);
   const [notificationLastReadAt, setNotificationLastReadAt] = useState('1970-01-01T00:00:00.000Z');
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
@@ -100,13 +113,19 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     }
   };
 
-  const loadStats = async () => {
+  const loadOverview = async () => {
     setIsLoading(true);
     try {
-      const result = await getAdminStats();
-      setStats(result.stats);
+      const [statsResult, analyticsResult, logsResult] = await Promise.all([
+        getAdminStats(),
+        getAdminAnalytics(90),
+        getAuditLogs(),
+      ]);
+      setStats(statsResult.stats);
+      setAnalytics(analyticsResult.analytics);
+      setLogs(logsResult.logs);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Не удалось загрузить статистику.');
+      toast.error(error instanceof Error ? error.message : 'Не удалось обновить обзор.');
     } finally {
       setIsLoading(false);
     }
@@ -139,17 +158,18 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
 
   useEffect(() => {
     let active = true;
-    void getAdminUsers()
-      .then((result) => {
+    void Promise.all([getAdminUsers(), getAdminStats(), getAdminAnalytics(90), getAuditLogs()])
+      .then(([usersResult, statsResult, analyticsResult, logsResult]) => {
         if (active) {
-          setUsers(result.users);
+          setUsers(usersResult.users);
+          setStats(statsResult.stats);
+          setAnalytics(analyticsResult.analytics);
+          setLogs(logsResult.logs);
         }
       })
       .catch((error: unknown) => {
         if (active)
-          toast.error(
-            error instanceof Error ? error.message : 'Не удалось загрузить пользователей.',
-          );
+          toast.error(error instanceof Error ? error.message : 'Не удалось загрузить dashboard.');
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -261,190 +281,212 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     }
   };
 
+  const openDashboardView = (nextView: Exclude<View, 'files'>) => {
+    setView(nextView);
+    setSelectedUser(null);
+    if (nextView === 'stats') void loadOverview();
+    else if (nextView === 'users') void loadUsers();
+    else if (nextView === 'notifications') void loadNotifications();
+    else void loadLogs();
+  };
+
+  const viewMeta = {
+    stats: ['Обзор', 'Ключевые показатели и состояние системы'],
+    notifications: ['Уведомления', 'События WARNING, ERROR и CRITICAL'],
+    security: ['Безопасность', 'Входы, административные действия и предупреждения'],
+    users: ['Пользователи', 'Роли, лимиты, материалы и состояние аккаунтов'],
+    audit: [
+      selectedUser ? `Журнал: ${selectedUser.email}` : 'Общий журнал',
+      'История действий и системных событий',
+    ],
+    files: [
+      selectedUser ? `Материалы: ${selectedUser.email}` : 'Материалы',
+      'Конфиденциальный режим просмотра файлов',
+    ],
+  }[view];
+
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-white sm:text-3xl">Админ-панель</h1>
-          <p className="mt-1 text-sm text-gray-400">
-            Пользователи, роли, блокировки и журнал событий
-          </p>
-        </div>
-        <Badge
-          text={actorRole.toUpperCase()}
-          color={actorRole === 'superadmin' ? 'yellow' : 'blue'}
-        />
-      </header>
+    <div className="mx-auto w-full max-w-[96rem]">
+      <div className="grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3 lg:sticky lg:top-24">
+          <div className="border-b border-white/10 px-2 pb-4 pt-2">
+            <p className="text-xs uppercase tracking-[0.18em] text-blue-400">Управление</p>
+            <h1 className="mt-2 text-xl font-bold text-white">Dashboard</h1>
+            <div className="mt-3">
+              <Badge
+                text={actorRole.toUpperCase()}
+                color={actorRole === 'superadmin' ? 'yellow' : 'blue'}
+              />
+            </div>
+          </div>
+          <nav
+            aria-label="Разделы dashboard"
+            className="mt-3 grid gap-1 sm:grid-cols-2 lg:grid-cols-1"
+          >
+            <DashboardNavButton
+              active={view === 'stats'}
+              icon={<FaChartSimple />}
+              label="Обзор"
+              onClick={() => openDashboardView('stats')}
+            />
+            <DashboardNavButton
+              active={view === 'notifications'}
+              icon={<FaBell />}
+              label="Уведомления"
+              badge={notificationUnreadCount}
+              onClick={() => openDashboardView('notifications')}
+            />
+            <DashboardNavButton
+              active={view === 'security'}
+              icon={<FaShieldHalved />}
+              label="Безопасность"
+              onClick={() => openDashboardView('security')}
+            />
+            <DashboardNavButton
+              active={view === 'users' || view === 'files'}
+              icon={<FaUserShield />}
+              label="Пользователи"
+              onClick={() => openDashboardView('users')}
+            />
+            <DashboardNavButton
+              active={view === 'audit'}
+              icon={<FaBookOpen />}
+              label="Общий журнал"
+              onClick={() => openDashboardView('audit')}
+            />
+          </nav>
+          <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-gray-500">
+            Управляющие действия защищены ролью, персональным кодом и журналом аудита.
+          </div>
+        </aside>
 
-      <div className="flex flex-wrap gap-2 border-b border-white/10 pb-3">
-        <Button
-          size="sm"
-          variant={view === 'notifications' ? 'primary' : 'ghost'}
-          icon={<FaBell />}
-          onClick={() => {
-            setView('notifications');
-            setSelectedUser(null);
-            void loadNotifications();
-          }}
-        >
-          Уведомления{notificationUnreadCount > 0 ? ` (${notificationUnreadCount})` : ''}
-        </Button>
-        <Button
-          size="sm"
-          variant={view === 'security' ? 'primary' : 'ghost'}
-          icon={<FaShieldHalved />}
-          onClick={() => {
-            setView('security');
-            setSelectedUser(null);
-            void loadLogs();
-          }}
-        >
-          Безопасность
-        </Button>
-        <Button
-          size="sm"
-          variant={view === 'users' ? 'primary' : 'ghost'}
-          icon={<FaUserShield />}
-          onClick={() => {
-            setView('users');
-            setSelectedUser(null);
-            void loadUsers();
-          }}
-        >
-          Пользователи
-        </Button>
-        <Button
-          size="sm"
-          variant={view === 'audit' && !selectedUser ? 'primary' : 'ghost'}
-          icon={<FaBookOpen />}
-          onClick={() => {
-            setView('audit');
-            setSelectedUser(null);
-            void loadLogs();
-          }}
-        >
-          Общий журнал
-        </Button>
-        <Button
-          size="sm"
-          variant={view === 'stats' ? 'primary' : 'ghost'}
-          icon={<FaChartSimple />}
-          onClick={() => {
-            setView('stats');
-            setSelectedUser(null);
-            void loadStats();
-          }}
-        >
-          Статистика
-        </Button>
-      </div>
+        <section className="min-w-0">
+          <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-white/10 pb-4">
+            <div>
+              <p className="text-xs uppercase tracking-[0.18em] text-gray-500">Админ-панель</p>
+              <h2 className="mt-1 text-2xl font-bold text-white sm:text-3xl">{viewMeta[0]}</h2>
+              <p className="mt-1 text-sm text-gray-400">{viewMeta[1]}</p>
+            </div>
+            {view === 'stats' && (
+              <Button
+                variant="ghost"
+                icon={<FaRotate />}
+                disabled={isLoading}
+                onClick={loadOverview}
+              >
+                Обновить
+              </Button>
+            )}
+          </header>
 
-      {view === 'notifications' ? (
-        <AuditList
-          key="notifications"
-          logs={notifications}
-          isLoading={isLoading}
-          selectedUser={null}
-          notificationMode
-          lastReadAt={notificationLastReadAt}
-          unreadCount={notificationUnreadCount}
-          onMarkAllRead={() => void markNotificationsRead()}
-        />
-      ) : view === 'users' ? (
-        <>
-          <section className="grid gap-3 rounded-2xl border border-slate-700 bg-slate-950/60 p-4 md:grid-cols-[1fr_180px_180px_auto]">
-            <Input
-              aria-label="Поиск пользователей"
-              placeholder="Поиск по email или ID…"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void revealSelfFromSearch();
+          {view === 'notifications' ? (
+            <AuditList
+              key="notifications"
+              logs={notifications}
+              isLoading={isLoading}
+              selectedUser={null}
+              notificationMode
+              lastReadAt={notificationLastReadAt}
+              unreadCount={notificationUnreadCount}
+              onMarkAllRead={() => void markNotificationsRead()}
+            />
+          ) : view === 'users' ? (
+            <>
+              <section className="grid gap-3 rounded-2xl border border-slate-700 bg-slate-950/60 p-4 md:grid-cols-[1fr_180px_180px_auto]">
+                <Input
+                  aria-label="Поиск пользователей"
+                  placeholder="Поиск по email или ID…"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') void revealSelfFromSearch();
+                  }}
+                />
+                <Select
+                  aria-label="Фильтр по роли"
+                  value={roleFilter}
+                  onChange={(event) => setRoleFilter(event.target.value)}
+                  options={[
+                    { value: 'all', label: 'Все роли' },
+                    { value: 'user', label: 'USER' },
+                    { value: 'admin', label: 'ADMIN' },
+                  ]}
+                />
+                <Select
+                  aria-label="Фильтр по статусу"
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  options={[
+                    { value: 'all', label: 'Все статусы' },
+                    { value: 'active', label: 'Активные' },
+                    { value: 'banned', label: 'Заблокированные' },
+                  ]}
+                />
+                <Button variant="ghost" icon={<FaRotate />} onClick={loadUsers}>
+                  Обновить
+                </Button>
+              </section>
+              <p className="text-sm text-gray-500">Найдено пользователей: {filteredUsers.length}</p>
+              <div className="flex flex-col gap-3">
+                {isLoading ? (
+                  <p role="status" className="py-8 text-center text-gray-400">
+                    Загрузка…
+                  </p>
+                ) : (
+                  filteredUsers.map((user) => (
+                    <UserRow
+                      key={user.id}
+                      user={user}
+                      actorRole={actorRole}
+                      onLog={openUserLog}
+                      onFiles={requestUserFiles}
+                      onAction={runAction}
+                    />
+                  ))
+                )}
+                {!isLoading && filteredUsers.length === 0 && (
+                  <p className="py-8 text-center text-gray-500">Пользователи не найдены</p>
+                )}
+              </div>
+            </>
+          ) : view === 'files' && selectedUser ? (
+            <AdminUserFilesPanel
+              user={selectedUser}
+              reason={activeFileAccessReason}
+              onBack={() => {
+                setView('users');
+                setSelectedUser(null);
+                setActiveFileAccessReason('');
               }}
             />
-            <Select
-              aria-label="Фильтр по роли"
-              value={roleFilter}
-              onChange={(event) => setRoleFilter(event.target.value)}
-              options={[
-                { value: 'all', label: 'Все роли' },
-                { value: 'user', label: 'USER' },
-                { value: 'admin', label: 'ADMIN' },
-              ]}
+          ) : view === 'audit' ? (
+            <AuditList
+              key={selectedUser?.id ?? 'global'}
+              logs={logs}
+              isLoading={isLoading}
+              selectedUser={selectedUser}
+              onBack={
+                selectedUser
+                  ? () => {
+                      setView('users');
+                      setSelectedUser(null);
+                    }
+                  : undefined
+              }
             />
-            <Select
-              aria-label="Фильтр по статусу"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              options={[
-                { value: 'all', label: 'Все статусы' },
-                { value: 'active', label: 'Активные' },
-                { value: 'banned', label: 'Заблокированные' },
-              ]}
+          ) : view === 'security' ? (
+            <AuditList
+              key="security"
+              logs={logs}
+              isLoading={isLoading}
+              selectedUser={null}
+              securityOnly
             />
-            <Button variant="ghost" icon={<FaRotate />} onClick={loadUsers}>
-              Обновить
-            </Button>
-          </section>
-          <p className="text-sm text-gray-500">Найдено пользователей: {filteredUsers.length}</p>
-          <div className="flex flex-col gap-3">
-            {isLoading ? (
-              <p role="status" className="py-8 text-center text-gray-400">
-                Загрузка…
-              </p>
-            ) : (
-              filteredUsers.map((user) => (
-                <UserRow
-                  key={user.id}
-                  user={user}
-                  actorRole={actorRole}
-                  onLog={openUserLog}
-                  onFiles={requestUserFiles}
-                  onAction={runAction}
-                />
-              ))
-            )}
-            {!isLoading && filteredUsers.length === 0 && (
-              <p className="py-8 text-center text-gray-500">Пользователи не найдены</p>
-            )}
-          </div>
-        </>
-      ) : view === 'files' && selectedUser ? (
-        <AdminUserFilesPanel
-          user={selectedUser}
-          reason={activeFileAccessReason}
-          onBack={() => {
-            setView('users');
-            setSelectedUser(null);
-            setActiveFileAccessReason('');
-          }}
-        />
-      ) : view === 'audit' ? (
-        <AuditList
-          key={selectedUser?.id ?? 'global'}
-          logs={logs}
-          isLoading={isLoading}
-          selectedUser={selectedUser}
-          onBack={
-            selectedUser
-              ? () => {
-                  setView('users');
-                  setSelectedUser(null);
-                }
-              : undefined
-          }
-        />
-      ) : view === 'security' ? (
-        <AuditList
-          key="security"
-          logs={logs}
-          isLoading={isLoading}
-          selectedUser={null}
-          securityOnly
-        />
-      ) : (
-        <StatsPanel stats={stats} isLoading={isLoading} onRefresh={loadStats} />
-      )}
+          ) : (
+            <StatsPanel stats={stats} analytics={analytics} logs={logs} isLoading={isLoading} />
+          )}
+        </section>
+      </div>
 
       <Modal
         open={Boolean(fileAccessUser)}
@@ -525,16 +567,111 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   );
 }
 
+function DashboardNavButton({
+  active,
+  icon,
+  label,
+  badge = 0,
+  onClick,
+}: {
+  active: boolean;
+  icon: ReactNode;
+  label: string;
+  badge?: number;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`flex min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition-colors ${
+        active
+          ? 'bg-blue-600 text-white shadow-lg shadow-blue-950/30'
+          : 'text-gray-400 hover:bg-white/5 hover:text-white'
+      }`}
+      onClick={onClick}
+    >
+      <span className="shrink-0 text-base">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {badge > 0 && (
+        <span className="min-w-6 shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-center text-[11px] text-white">
+          {badge > 99 ? '99+' : badge}
+        </span>
+      )}
+    </button>
+  );
+}
+
 function StatsPanel({
   stats,
+  analytics,
+  logs,
   isLoading,
-  onRefresh,
 }: {
   stats: AdminStats | null;
+  analytics: AdminAnalytics | null;
+  logs: AuditLog[];
   isLoading: boolean;
-  onRefresh: () => Promise<void>;
 }) {
-  if (isLoading && !stats) {
+  const [period, setPeriod] = useState<7 | 30 | 90>(7);
+  const [dashboardNow] = useState(() => new Date());
+  const activityData = useMemo(() => {
+    return (analytics?.daily ?? []).slice(-period).map((day) => ({
+      label: new Date(`${day.date}T12:00:00`).toLocaleDateString('ru-RU', {
+        day: '2-digit',
+        month: '2-digit',
+      }),
+      value: day.events,
+    }));
+  }, [analytics, period]);
+  const periodTotals = useMemo(() => {
+    return (analytics?.daily ?? []).slice(-period).reduce(
+      (total, day) => ({
+        events: total.events + day.events,
+        registrations: total.registrations + day.registrations,
+        files: total.files + day.files,
+        fileBytes: total.fileBytes + day.fileBytes,
+        conversions: total.conversions + day.conversions,
+        conversionErrors: total.conversionErrors + day.conversionErrors,
+      }),
+      { events: 0, registrations: 0, files: 0, fileBytes: 0, conversions: 0, conversionErrors: 0 },
+    );
+  }, [analytics, period]);
+  const calendarData = useMemo(() => {
+    const now = dashboardNow;
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const days = new Date(year, month + 1, 0).getDate();
+    const leading = (new Date(year, month, 1).getDay() + 6) % 7;
+    const cells: CalendarCell[] = Array.from({ length: days }, (_, index) => {
+      const value = index + 1;
+      const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(value).padStart(2, '0')}`;
+      const events = analytics?.daily.find((day) => day.date === dateKey);
+      const status = events?.errors
+        ? 'missed'
+        : events?.warning
+          ? 'partial'
+          : events?.events
+            ? 'done'
+            : 'rest';
+      return {
+        value,
+        status,
+        hint: events?.events ? `Событий: ${events.events}` : 'Событий нет',
+      };
+    });
+    return {
+      cells,
+      leading,
+      today: now.getDate(),
+      title: now.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }),
+    };
+  }, [analytics, dashboardNow]);
+  const recentWarnings = useMemo(
+    () => logs.filter((log) => log.severity !== 'info').slice(0, 4),
+    [logs],
+  );
+
+  if (isLoading && (!stats || !analytics)) {
     return <p className="py-10 text-center text-gray-400">Загрузка статистики…</p>;
   }
   if (!stats) {
@@ -543,14 +680,9 @@ function StatsPanel({
   const storageSize = stats.files.sizeBytes + stats.conversions.sizeBytes;
   return (
     <section className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-white">Состояние системы</h2>
-          <p className="text-xs text-gray-500">Обновлено: {formatDate(stats.generatedAt)}</p>
-        </div>
-        <Button variant="ghost" icon={<FaRotate />} disabled={isLoading} onClick={onRefresh}>
-          Обновить
-        </Button>
+      <div>
+        <h2 className="text-lg font-bold text-white">Состояние системы</h2>
+        <p className="text-xs text-gray-500">Обновлено: {formatDate(stats.generatedAt)}</p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -574,6 +706,121 @@ function StatsPanel({
           value={formatBytes(storageSize)}
           hint="Материалы и конвертации"
         />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_340px]">
+        <section className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-950/60 p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs uppercase tracking-[0.16em] text-gray-500">Активность</p>
+              <h3 className="mt-1 text-lg font-bold text-white">События системы</h3>
+              <p className="mt-1 text-xs text-gray-500">
+                Точная статистика за {period} дней: {periodTotals.events} событий
+              </p>
+            </div>
+            <div className="flex rounded-xl border border-white/10 bg-black/20 p-1">
+              {([7, 30, 90] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${period === value ? 'bg-white text-black' : 'text-gray-400 hover:text-white'}`}
+                  onClick={() => setPeriod(value)}
+                >
+                  {value} дней
+                </button>
+              ))}
+            </div>
+          </div>
+          <BarChart data={activityData} height={260} valueLabel="событий" className="mt-5" />
+          <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <AnalyticsFact label="Регистрации" value={periodTotals.registrations} />
+            <AnalyticsFact
+              label="Загружено файлов"
+              value={`${periodTotals.files} · ${formatBytes(periodTotals.fileBytes)}`}
+            />
+            <AnalyticsFact label="Конвертации" value={periodTotals.conversions} />
+            <AnalyticsFact
+              label="Ошибки конвертации"
+              value={periodTotals.conversionErrors}
+              danger={periodTotals.conversionErrors > 0}
+            />
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-700 bg-slate-950/60 p-4 sm:p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs uppercase tracking-[0.16em] text-gray-500">Календарь</p>
+              <h3 className="mt-1 font-bold capitalize text-white">{calendarData.title}</h3>
+            </div>
+            <Badge
+              text={`${calendarData.cells.reduce((sum, cell) => sum + (cell.status === 'rest' ? 0 : 1), 0)} активных дней`}
+              color="blue"
+              size="sm"
+            />
+          </div>
+          <Calendar
+            compact
+            cells={calendarData.cells}
+            leading={calendarData.leading}
+            today={calendarData.today}
+            weekdays={['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']}
+          />
+          <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-gray-500">
+            <span>
+              <b className="text-green-400">●</b> INFO
+            </span>
+            <span>
+              <b className="text-yellow-400">●</b> WARNING
+            </span>
+            <span>
+              <b className="text-red-400">●</b> ERROR+
+            </span>
+          </div>
+        </section>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+        <RoleDistribution stats={stats} />
+        <section className="rounded-2xl border border-slate-700 bg-slate-950/60 p-4 sm:p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs uppercase tracking-[0.16em] text-gray-500">Контроль</p>
+              <h3 className="mt-1 font-bold text-white">Последние предупреждения</h3>
+            </div>
+            <Badge
+              text={`${recentWarnings.length}`}
+              color={recentWarnings.length ? 'yellow' : 'gray'}
+              size="sm"
+            />
+          </div>
+          {recentWarnings.length ? (
+            <div className="grid gap-2">
+              {recentWarnings.map((log) => (
+                <div
+                  key={log.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-gray-200">
+                      {eventLabel(log.event_type)}
+                    </p>
+                    <p className="mt-1 text-[11px] text-gray-500">{formatDate(log.created_at)}</p>
+                  </div>
+                  <Badge
+                    text={log.severity.toUpperCase()}
+                    color={log.severity === 'warning' ? 'yellow' : 'red'}
+                    size="sm"
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-white/10 bg-black/20 p-5 text-center text-sm text-gray-500">
+              Предупреждений нет
+            </p>
+          )}
+        </section>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -617,6 +864,64 @@ function StatCard({ label, value, hint }: { label: string; value: string | numbe
       <p className="text-xs uppercase tracking-wide text-gray-500">{label}</p>
       <p className="mt-2 text-2xl font-bold text-white">{value}</p>
       <p className="mt-1 text-xs text-blue-300">{hint}</p>
+    </div>
+  );
+}
+
+function AnalyticsFact({
+  label,
+  value,
+  danger = false,
+}: {
+  label: string;
+  value: string | number;
+  danger?: boolean;
+}) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-2.5">
+      <p className="text-[10px] uppercase tracking-wide text-gray-500">{label}</p>
+      <p className={`mt-1 text-sm font-bold ${danger ? 'text-red-400' : 'text-gray-100'}`}>
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function RoleDistribution({ stats }: { stats: AdminStats }) {
+  const total = Math.max(1, stats.users.user + stats.users.admin + stats.users.superadmin);
+  const userEnd = (stats.users.user / total) * 100;
+  const adminEnd = userEnd + (stats.users.admin / total) * 100;
+  const background = `conic-gradient(#3b82f6 0 ${userEnd}%, #8b5cf6 ${userEnd}% ${adminEnd}%, #f59e0b ${adminEnd}% 100%)`;
+  return (
+    <section className="rounded-2xl border border-slate-700 bg-slate-950/60 p-4 sm:p-5">
+      <p className="text-xs uppercase tracking-[0.16em] text-gray-500">Доступ</p>
+      <h3 className="mt-1 font-bold text-white">Распределение ролей</h3>
+      <div className="mt-5 flex items-center gap-5">
+        <div
+          className="grid size-32 shrink-0 place-items-center rounded-full"
+          style={{ background }}
+          aria-label={`Всего пользователей: ${stats.users.total}`}
+        >
+          <div className="grid size-20 place-items-center rounded-full bg-slate-950 text-center">
+            <span className="text-2xl font-bold text-white">{stats.users.total}</span>
+          </div>
+        </div>
+        <div className="grid flex-1 gap-2 text-sm">
+          <RoleLegend color="bg-blue-500" label="USER" value={stats.users.user} />
+          <RoleLegend color="bg-violet-500" label="ADMIN" value={stats.users.admin} />
+          <RoleLegend color="bg-amber-500" label="SUPERADMIN" value={stats.users.superadmin} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function RoleLegend({ color, label, value }: { color: string; label: string; value: number }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className={`size-2.5 rounded-full ${color}`} />
+      <span className="flex-1 text-gray-400">{label}</span>
+      <strong className="text-white">{value}</strong>
     </div>
   );
 }

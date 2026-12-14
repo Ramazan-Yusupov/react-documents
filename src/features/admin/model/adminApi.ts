@@ -48,6 +48,30 @@ export interface AdminStats {
   generatedAt: string;
 }
 
+export interface AdminAnalyticsDay {
+  date: string;
+  events: number;
+  info: number;
+  warning: number;
+  errors: number;
+  registrations: number;
+  files: number;
+  fileBytes: number;
+  conversions: number;
+  conversionFinished: number;
+  conversionErrors: number;
+}
+
+export type AdminAnalyticsTotals = Omit<AdminAnalyticsDay, 'date'>;
+
+export interface AdminAnalytics {
+  periodDays: 7 | 30 | 90;
+  timezone: string;
+  generatedAt: string;
+  daily: AdminAnalyticsDay[];
+  totals: AdminAnalyticsTotals;
+}
+
 export interface AdminMaterialFile {
   id: string;
   materialId: string;
@@ -149,6 +173,14 @@ export function revealSuperadminNavigation(revealCode: string) {
 
 export function getAdminStats() {
   return invoke<{ stats: AdminStats }>({ action: 'stats', activationToken: activationToken() });
+}
+
+export function getAdminAnalytics(periodDays: 7 | 30 | 90 = 30) {
+  return invoke<{ analytics: AdminAnalytics }>({
+    action: 'dashboard-analytics',
+    periodDays,
+    activationToken: activationToken(),
+  });
 }
 
 export function getAuditLogs(targetUserId?: string) {

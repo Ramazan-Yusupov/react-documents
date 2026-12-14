@@ -295,6 +295,16 @@ Deno.serve(async (request) => {
       return json({ stats: data });
     }
 
+    if (action === 'dashboard-analytics') {
+      const requestedPeriod = Number(body.periodDays);
+      const periodDays = [7, 30, 90].includes(requestedPeriod) ? requestedPeriod : 30;
+      const { data, error } = await admin.rpc('admin_dashboard_analytics', {
+        period_days: periodDays,
+      });
+      if (error) return json({ error: error.message }, 400);
+      return json({ analytics: data });
+    }
+
     if (action === 'list') {
       const page = Math.max(1, Number(body.page) || 1);
       const perPage = Math.min(100, Math.max(1, Number(body.perPage) || 50));
