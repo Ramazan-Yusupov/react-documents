@@ -247,6 +247,48 @@ Deno.serve(async (request) => {
 
     if (!activated) return json({ error: 'Введите персональный код администратора.' }, 403);
 
+    if (action === 'notifications' || action === 'mark-notifications-read') {
+      if (action === 'mark-notifications-read') {
+        const readAt = new Date().toISOString();
+        const { error } = await admin.from('admin_notification_state').upsert({
+          user_id: actor.id,
+          last_read_at: readAt,
+          updated_at: readAt,
+        });
+        if (error) return json({ error: error.message }, 400);
+        return json({ success: true, lastReadAt: readAt, unreadCount: 0 });
+      }
+
+      const { data: state } = await admin
+        .from('admin_notification_state')
+        .select('last_read_at')
+        .eq('user_id', actor.id)
+        .maybeSingle();
+      const lastReadAt = state?.last_read_at ?? '1970-01-01T00:00:00.000Z';
+      const { data, error } = await admin
+        .from('audit_logs')
+        .select('*')
+        .in('severity', ['warning', 'error', 'critical'])
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error) return json({ error: error.message }, 400);
+      const { data: superRows } = await admin
+        .from('user_roles')
+        .select('user_id')
+        .eq('role', 'superadmin');
+      const superIds = new Set((superRows ?? []).map((row) => row.user_id));
+      const notifications = superadminActivated
+        ? (data ?? [])
+        : (data ?? []).filter(
+            (log) => !superIds.has(log.actor_id ?? '') && !superIds.has(log.target_user_id ?? ''),
+          );
+      return json({
+        notifications,
+        lastReadAt,
+        unreadCount: notifications.filter((log) => log.created_at > lastReadAt).length,
+      });
+    }
+
     if (action === 'stats') {
       const { data, error } = await admin.rpc('admin_system_stats');
       if (error) return json({ error: error.message }, 400);

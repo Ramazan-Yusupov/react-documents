@@ -159,6 +159,21 @@ export function getAuditLogs(targetUserId?: string) {
   });
 }
 
+export function getAdminNotifications() {
+  return invoke<{
+    notifications: AuditLog[];
+    lastReadAt: string;
+    unreadCount: number;
+  }>({ action: 'notifications', activationToken: activationToken() });
+}
+
+export function markAdminNotificationsRead() {
+  return invoke<{ success: true; lastReadAt: string; unreadCount: 0 }>({
+    action: 'mark-notifications-read',
+    activationToken: activationToken(),
+  });
+}
+
 export function getAdminMaterialFiles(targetUserId: string, reason: string, page = 1) {
   return invoke<{ files: AdminMaterialFile[]; page: number; total: number }>({
     action: 'list-material-files',

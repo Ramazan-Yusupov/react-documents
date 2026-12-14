@@ -1,12 +1,15 @@
 import { useUserRole, type UserRole } from '@/features/account';
 import {
+  ADMIN_AUDIT_EVENT,
   activateSuperadmin,
   banAdminUser,
   deleteAdminUser,
   getAdminStats,
+  getAdminNotifications,
   getAdminUsers,
   getAuditLogs,
   isSuperadminActivated,
+  markAdminNotificationsRead,
   setAdminUserQuotas,
   setAdminUserRole,
   unbanAdminUser,
@@ -20,6 +23,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   FaBan,
   FaBookOpen,
+  FaBell,
   FaChartSimple,
   FaDownload,
   FaFolderOpen,
@@ -32,7 +36,7 @@ import {
 import { Navigate } from 'react-router-dom';
 import { AdminUserFilesPanel } from './AdminUserFilesPanel';
 
-type View = 'users' | 'audit' | 'security' | 'stats' | 'files';
+type View = 'users' | 'audit' | 'security' | 'stats' | 'files' | 'notifications';
 
 export function AdminPage() {
   const access = useUserRole();
@@ -53,6 +57,9 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [notifications, setNotifications] = useState<AuditLog[]>([]);
+  const [notificationLastReadAt, setNotificationLastReadAt] = useState('1970-01-01T00:00:00.000Z');
+  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [fileAccessUser, setFileAccessUser] = useState<AdminUser | null>(null);
   const [fileAccessReason, setFileAccessReason] = useState('');
@@ -105,6 +112,31 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     }
   };
 
+  const loadNotifications = async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const result = await getAdminNotifications();
+      setNotifications(result.notifications);
+      setNotificationLastReadAt(result.lastReadAt);
+      setNotificationUnreadCount(result.unreadCount);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось загрузить уведомления.');
+    } finally {
+      if (!silent) setIsLoading(false);
+    }
+  };
+
+  const markNotificationsRead = async () => {
+    try {
+      const result = await markAdminNotificationsRead();
+      setNotificationLastReadAt(result.lastReadAt);
+      setNotificationUnreadCount(0);
+      toast.success('Уведомления отмечены прочитанными.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось обновить уведомления.');
+    }
+  };
+
   useEffect(() => {
     let active = true;
     void getAdminUsers()
@@ -125,6 +157,19 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    void getAdminNotifications()
+      .then((result) => {
+        setNotifications(result.notifications);
+        setNotificationLastReadAt(result.lastReadAt);
+        setNotificationUnreadCount(result.unreadCount);
+      })
+      .catch(() => undefined);
+    const refresh = () => void loadNotifications(true);
+    window.addEventListener(ADMIN_AUDIT_EVENT, refresh);
+    return () => window.removeEventListener(ADMIN_AUDIT_EVENT, refresh);
   }, []);
 
   const revealSelfFromSearch = async () => {
@@ -231,7 +276,19 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
         />
       </header>
 
-      <div className="flex gap-2 border-b border-white/10 pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-white/10 pb-3">
+        <Button
+          size="sm"
+          variant={view === 'notifications' ? 'primary' : 'ghost'}
+          icon={<FaBell />}
+          onClick={() => {
+            setView('notifications');
+            setSelectedUser(null);
+            void loadNotifications();
+          }}
+        >
+          Уведомления{notificationUnreadCount > 0 ? ` (${notificationUnreadCount})` : ''}
+        </Button>
         <Button
           size="sm"
           variant={view === 'security' ? 'primary' : 'ghost'}
@@ -282,7 +339,18 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
         </Button>
       </div>
 
-      {view === 'users' ? (
+      {view === 'notifications' ? (
+        <AuditList
+          key="notifications"
+          logs={notifications}
+          isLoading={isLoading}
+          selectedUser={null}
+          notificationMode
+          lastReadAt={notificationLastReadAt}
+          unreadCount={notificationUnreadCount}
+          onMarkAllRead={() => void markNotificationsRead()}
+        />
+      ) : view === 'users' ? (
         <>
           <section className="grid gap-3 rounded-2xl border border-slate-700 bg-slate-950/60 p-4 md:grid-cols-[1fr_180px_180px_auto]">
             <Input
@@ -388,8 +456,8 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
       >
         <div className="grid gap-4">
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-            Это конфиденциальный режим только для SUPERADMIN. Причина, просмотр каждого файла и
-            скачивание будут записаны в журнал.
+            Это конфиденциальный режим только для администраторов. Причина, просмотр каждого файла и
+            скачивание будут записаны в журнал с уровнем WARNING.
           </div>
           <p className="break-all text-sm text-gray-400">Пользователь: {fileAccessUser?.email}</p>
           <Input
@@ -853,12 +921,20 @@ function AuditList({
   selectedUser,
   onBack,
   securityOnly = false,
+  notificationMode = false,
+  lastReadAt,
+  unreadCount = 0,
+  onMarkAllRead,
 }: {
   logs: AuditLog[];
   isLoading: boolean;
   selectedUser: AdminUser | null;
   onBack?: () => void;
   securityOnly?: boolean;
+  notificationMode?: boolean;
+  lastReadAt?: string;
+  unreadCount?: number;
+  onMarkAllRead?: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [eventFilter, setEventFilter] = useState('all');
@@ -871,7 +947,10 @@ function AuditList({
     () =>
       securityOnly
         ? logs.filter(
-            (log) => log.event_type.startsWith('auth.') || log.event_type.startsWith('superadmin.'),
+            (log) =>
+              log.event_type.startsWith('auth.') ||
+              log.event_type.startsWith('admin.') ||
+              log.event_type.startsWith('superadmin.'),
           )
         : logs,
     [logs, securityOnly],
@@ -920,7 +999,13 @@ function AuditList({
   };
   const exportLogs = (format: 'json' | 'csv') => {
     const date = new Date().toISOString().slice(0, 10);
-    const scope = selectedUser ? `user-${selectedUser.id}` : securityOnly ? 'security' : 'all';
+    const scope = selectedUser
+      ? `user-${selectedUser.id}`
+      : notificationMode
+        ? 'notifications'
+        : securityOnly
+          ? 'security'
+          : 'all';
     const content =
       format === 'json' ? JSON.stringify(filteredLogs, null, 2) : auditLogsToCsv(filteredLogs);
     const blob = new Blob([content], {
@@ -941,16 +1026,30 @@ function AuditList({
           <h2 className="font-bold text-white">
             {selectedUser
               ? `Журнал: ${selectedUser.email}`
-              : securityOnly
-                ? 'Журнал безопасности'
-                : 'Общий журнал событий'}
+              : notificationMode
+                ? 'Центр уведомлений'
+                : securityOnly
+                  ? 'Журнал безопасности'
+                  : 'Общий журнал событий'}
           </h2>
           <p className="text-xs text-gray-500">
-            {securityOnly
-              ? 'Попытки входа, временные ограничения и действия SUPERADMIN'
-              : 'Последние 200 действий и системных событий'}
+            {notificationMode
+              ? `WARNING и выше · непрочитанных: ${unreadCount}`
+              : securityOnly
+                ? 'Попытки входа, временные ограничения и действия SUPERADMIN'
+                : 'Последние 200 действий и системных событий'}
           </p>
         </div>
+        {notificationMode && onMarkAllRead && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={unreadCount === 0}
+            onClick={onMarkAllRead}
+          >
+            Отметить всё прочитанным
+          </Button>
+        )}
         {onBack && (
           <Button size="sm" variant="ghost" onClick={onBack}>
             Назад
@@ -1040,7 +1139,11 @@ function AuditList({
           </div>
           <div className="grid gap-3 p-3 sm:p-4">
             {visibleLogs.map((log) => (
-              <AuditRow key={log.id} log={log} />
+              <AuditRow
+                key={log.id}
+                log={log}
+                unread={Boolean(notificationMode && lastReadAt && log.created_at > lastReadAt)}
+              />
             ))}
           </div>
           {pageCount > 1 && (
@@ -1072,14 +1175,17 @@ function AuditList({
   );
 }
 
-function AuditRow({ log }: { log: AuditLog }) {
+function AuditRow({ log, unread = false }: { log: AuditLog; unread?: boolean }) {
   const colors = { info: 'gray', warning: 'yellow', error: 'red', critical: 'red' } as const;
   const details = Object.entries(log.details ?? {});
   return (
     <article className="overflow-hidden rounded-xl border border-white/10 bg-black/20">
       <div className="flex flex-col gap-3 border-b border-white/10 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <p className="font-semibold text-blue-300">{eventLabel(log.event_type)}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-semibold text-blue-300">{eventLabel(log.event_type)}</p>
+            {unread && <Badge text="НОВОЕ" color="blue" size="sm" />}
+          </div>
           <p className="mt-1 text-xs text-gray-500">{formatDate(log.created_at)}</p>
         </div>
         <Badge text={log.severity.toUpperCase()} color={colors[log.severity]} size="sm" />
@@ -1210,6 +1316,10 @@ function eventLabel(event: string) {
     'auth.trusted_devices_revoked': 'Доверенные браузеры отключены',
     'superadmin.activated': 'Активация SUPERADMIN',
     'superadmin.activation_failed': 'Неудачная активация SUPERADMIN',
+    'admin.activated': 'Активация админ-панели',
+    'admin.activation_failed': 'Неудачная активация админ-панели',
+    'admin.code_updated': 'Изменение персонального кода администратора',
+    'admin.code_password_failed': 'Неверный пароль при изменении кода администратора',
     'calendar.reset': 'Сброс календаря',
     'calendar.reset_failed': 'Неудачная попытка сброса календаря',
     'backup.exported': 'Экспорт резервной копии',

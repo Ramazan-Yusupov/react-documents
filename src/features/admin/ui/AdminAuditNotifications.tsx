@@ -5,6 +5,7 @@ import { supabase } from '@/shared/config/supabase';
 
 export const ADMIN_NOTIFICATIONS_KEY = 'admin-audit-browser-notifications';
 export const ADMIN_NOTIFICATIONS_CHANGED = 'admin-audit-notifications-changed';
+export const ADMIN_AUDIT_EVENT = 'admin-audit-event';
 
 interface AuditInsert {
   id: number;
@@ -56,6 +57,8 @@ export function AdminAuditNotifications() {
         { event: 'INSERT', schema: 'public', table: 'audit_logs' },
         (payload) => {
           const log = payload.new as AuditInsert;
+          if (['warning', 'error', 'critical'].includes(log.severity))
+            window.dispatchEvent(new CustomEvent(ADMIN_AUDIT_EVENT, { detail: log }));
           if (
             !notificationsEnabled() ||
             Notification.permission !== 'granted' ||
