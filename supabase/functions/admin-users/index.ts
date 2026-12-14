@@ -328,9 +328,10 @@ Deno.serve(async (request) => {
       return json({ logs, selfRevealed: superadminActivated });
     }
 
-    if (actorAccess.role !== 'superadmin') {
+    const readOnlyFileAction = action === 'list-material-files' || action === 'material-file-url';
+    if (actorAccess.role !== 'superadmin' && !readOnlyFileAction) {
       return json(
-        { error: 'ADMIN имеет доступ только к просмотру пользователей и журналов.' },
+        { error: 'ADMIN имеет доступ только к просмотру пользователей, журналов и материалов.' },
         403,
       );
     }

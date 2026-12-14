@@ -702,7 +702,7 @@ function UserRow({
           <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
             Открыть журнал
           </Button>
-          {actorRole === 'superadmin' && !protectedUser && (
+          {!protectedUser && (actorRole === 'superadmin' || user.role === 'user') && (
             <Button size="sm" variant="ghost" icon={<FaFolderOpen />} onClick={() => onFiles(user)}>
               Просмотреть материалы
             </Button>
