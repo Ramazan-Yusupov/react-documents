@@ -57,6 +57,20 @@ as $$
     where created_at >= (settings.today - (settings.days - 1))::timestamp at time zone 'Europe/Moscow'
     group by 1
   ),
+  file_formats as (
+    select
+      case
+        when position('.' in original_name) > 0
+          then upper(regexp_replace(original_name, '^.*\.', ''))
+        else 'БЕЗ РАСШИРЕНИЯ'
+      end as format,
+      count(*) as files,
+      coalesce(sum(size_bytes), 0) as size_bytes
+    from public.material_files
+    group by 1
+    order by files desc, format
+    limit 8
+  ),
   daily as (
     select
       dates.day,
@@ -81,6 +95,14 @@ as $$
     'periodDays', (select days from settings),
     'timezone', 'Europe/Moscow',
     'generatedAt', now(),
+    'fileFormats', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'format', format,
+        'files', files,
+        'sizeBytes', size_bytes
+      ) order by files desc, format)
+      from file_formats
+    ), '[]'::jsonb),
     'daily', coalesce((
       select jsonb_agg(jsonb_build_object(
         'date', day,

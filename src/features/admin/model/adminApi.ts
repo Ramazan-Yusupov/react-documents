@@ -70,6 +70,7 @@ export interface AdminAnalytics {
   generatedAt: string;
   daily: AdminAnalyticsDay[];
   totals: AdminAnalyticsTotals;
+  fileFormats: Array<{ format: string; files: number; sizeBytes: number }>;
 }
 
 export interface AdminMaterialFile {

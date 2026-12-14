@@ -823,6 +823,8 @@ function StatsPanel({
         </section>
       </div>
 
+      <FileFormatDistribution formats={analytics?.fileFormats ?? []} />
+
       <div className="grid gap-4 lg:grid-cols-3">
         <StatsGroup title="Роли и доступ">
           <StatsLine label="USER" value={stats.users.user} />
@@ -912,6 +914,37 @@ function RoleDistribution({ stats }: { stats: AdminStats }) {
           <RoleLegend color="bg-amber-500" label="SUPERADMIN" value={stats.users.superadmin} />
         </div>
       </div>
+    </section>
+  );
+}
+
+function FileFormatDistribution({ formats }: { formats: AdminAnalytics['fileFormats'] }) {
+  const maximum = Math.max(1, ...formats.map((item) => item.files));
+  return (
+    <section className="rounded-2xl border border-slate-700 bg-slate-950/60 p-4 sm:p-5">
+      <p className="text-xs uppercase tracking-[0.16em] text-gray-500">Хранилище</p>
+      <h3 className="mt-1 font-bold text-white">Популярные форматы файлов</h3>
+      {formats.length ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {formats.map((item) => (
+            <div key={item.format} className="rounded-xl border border-white/10 bg-black/20 p-3">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <strong className="truncate text-gray-100">{item.format}</strong>
+                <span className="shrink-0 text-gray-400">{item.files}</span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-blue-500"
+                  style={{ width: `${Math.max(4, (item.files / maximum) * 100)}%` }}
+                />
+              </div>
+              <p className="mt-2 text-[11px] text-gray-500">{formatBytes(item.sizeBytes)}</p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-4 text-sm text-gray-500">Файлы пока отсутствуют</p>
+      )}
     </section>
   );
 }
