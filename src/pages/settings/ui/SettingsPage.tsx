@@ -16,7 +16,12 @@ import {
   type BackupRestoreMode,
 } from '@/features/backup';
 import { useAccount, useUserRole } from '@/features/account';
-import { setPersonalAdminCode, verifyAdminPassword } from '@/features/admin';
+import {
+  ADMIN_NOTIFICATIONS_CHANGED,
+  ADMIN_NOTIFICATIONS_KEY,
+  setPersonalAdminCode,
+  verifyAdminPassword,
+} from '@/features/admin';
 import { useProgressStore } from '@/entities/progress';
 import { usePlanStore } from '@/entities/plan';
 import { syncPlanMaterialFiles } from '@/features/material-files';
@@ -63,6 +68,12 @@ export function SettingsPage() {
   const [adminSetupToken, setAdminSetupToken] = useState('');
   const [adminCode, setAdminCode] = useState('');
   const [adminCodeConfirm, setAdminCodeConfirm] = useState('');
+  const [adminNotificationsEnabled, setAdminNotificationsEnabled] = useState(
+    () =>
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted' &&
+      localStorage.getItem(ADMIN_NOTIFICATIONS_KEY) === '1',
+  );
 
   const isAdministrator = access.role === 'admin' || access.role === 'superadmin';
 
@@ -104,6 +115,29 @@ export function SettingsPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function toggleAdminNotifications() {
+    if (typeof Notification === 'undefined') {
+      toast.error('Этот браузер не поддерживает системные уведомления.');
+      return;
+    }
+    if (adminNotificationsEnabled) {
+      localStorage.removeItem(ADMIN_NOTIFICATIONS_KEY);
+      setAdminNotificationsEnabled(false);
+      window.dispatchEvent(new Event(ADMIN_NOTIFICATIONS_CHANGED));
+      toast.success('Уведомления журнала отключены на этом устройстве.');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      toast.error('Браузер не разрешил уведомления. Проверьте разрешения сайта.');
+      return;
+    }
+    localStorage.setItem(ADMIN_NOTIFICATIONS_KEY, '1');
+    setAdminNotificationsEnabled(true);
+    window.dispatchEvent(new Event(ADMIN_NOTIFICATIONS_CHANGED));
+    toast.success('Предупреждения журнала включены на этом устройстве.');
   }
 
   async function refreshCloudBackups() {
@@ -440,6 +474,21 @@ export function SettingsPage() {
             >
               Выдать или заменить код
             </Button>
+            <div className="border-t border-white/10 pt-3">
+              <Typography align="start" tone="muted" className="mb-3 text-xs">
+                Показывать системное уведомление при событиях WARNING, ERROR и CRITICAL. Уведомление
+                не открывает админ-панель автоматически.
+              </Typography>
+              <Button
+                variant={adminNotificationsEnabled ? 'dangerOutline' : 'secondary'}
+                fullWidth
+                onClick={() => void toggleAdminNotifications()}
+              >
+                {adminNotificationsEnabled
+                  ? 'Отключить уведомления журнала'
+                  : 'Разрешить уведомления журнала'}
+              </Button>
+            </div>
           </Card>
         )}
 

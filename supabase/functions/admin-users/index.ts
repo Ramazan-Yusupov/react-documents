@@ -451,7 +451,7 @@ Deno.serve(async (request) => {
           createdAt: row.created_at,
         };
       });
-      await writeAudit('admin.user_files_opened', targetUserId, 'info', {
+      await writeAudit('admin.user_files_opened', targetUserId, 'warning', {
         target_email: targetEmail,
         reason,
         visible_files: files.length,
@@ -507,7 +507,7 @@ Deno.serve(async (request) => {
       await writeAudit(
         download ? 'admin.user_file_downloaded' : 'admin.user_file_viewed',
         targetUserId,
-        'info',
+        'warning',
         {
           target_email: targetEmail,
           reason,
