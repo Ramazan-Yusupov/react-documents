@@ -277,10 +277,11 @@ export function unbanAdminUser(targetUserId: string) {
   });
 }
 
-export function deleteAdminUser(targetUserId: string) {
+export function deleteAdminUser(targetUserId: string, adminCode: string) {
   return invoke<{ success: true }>({
     action: 'delete',
     targetUserId,
+    adminCode,
     activationToken: activationToken(),
   });
 }

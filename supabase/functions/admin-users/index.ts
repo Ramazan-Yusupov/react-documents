@@ -688,6 +688,24 @@ Deno.serve(async (request) => {
     if (action === 'delete') {
       if (actorAccess.role !== 'superadmin')
         return json({ error: 'Только SUPERADMIN удаляет аккаунты.' }, 403);
+      const { data: savedCode } = await admin
+        .from('admin_access_codes')
+        .select('code_salt,code_hash')
+        .eq('user_id', actor.id)
+        .maybeSingle();
+      const adminCode = String(body.adminCode || '').trim();
+      const codeMatches = savedCode
+        ? safeEqual(
+            await hashAccessCode(adminCode, savedCode.code_salt, tokenSecret),
+            savedCode.code_hash,
+          )
+        : false;
+      if (!codeMatches) {
+        await writeAudit('user.delete_confirmation_failed', targetUserId, 'warning', {
+          target_email: targetEmail,
+        });
+        return json({ error: 'Неверный персональный код администратора.' }, 403);
+      }
       const materialRows = await admin
         .from('material_files')
         .select('storage_path,storage_provider,preview_storage_path')

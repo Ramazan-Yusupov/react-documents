@@ -2,6 +2,7 @@ import { supabase } from '@/shared/config/supabase';
 import { Button, Card } from '@/shared/ui';
 import { useEffect, useState } from 'react';
 import { FaRotate } from 'react-icons/fa6';
+import { useUserRole } from './useUserRole';
 
 interface Usage {
   materialBytes: number;
@@ -14,6 +15,7 @@ interface Usage {
 }
 
 export function AccountUsage() {
+  const access = useUserRole();
   const [usage, setUsage] = useState<Usage | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -43,12 +45,14 @@ export function AccountUsage() {
           limit={usage.materialLimitBytes}
           valueLabel={`${formatBytes(storageBytes)} из ${formatBytes(usage.materialLimitBytes)}`}
         />
-        <UsageProgress
-          label="Серверные конвертации за месяц"
-          value={usage.monthlyConversions}
-          limit={usage.monthlyConversionLimit}
-          valueLabel={`${usage.monthlyConversions} из ${usage.monthlyConversionLimit}`}
-        />
+        {!access.isLoading && access.role !== 'user' && (
+          <UsageProgress
+            label="Серверные конвертации за месяц"
+            value={usage.monthlyConversions}
+            limit={usage.monthlyConversionLimit}
+            valueLabel={`${usage.monthlyConversions} из ${usage.monthlyConversionLimit}`}
+          />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
           <span>Максимальный размер файла: {formatBytes(usage.maxFileSizeBytes)}</span>
           <Button size="sm" variant="ghost" icon={<FaRotate />} disabled={loading} onClick={load}>

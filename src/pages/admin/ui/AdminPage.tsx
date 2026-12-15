@@ -82,6 +82,9 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   const [statusFilter, setStatusFilter] = useState('all');
   const [accessCode, setAccessCode] = useState('');
   const [isActivating, setIsActivating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [deleteCode, setDeleteCode] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
   const [pendingAction, setPendingAction] = useState<{
     action: () => Promise<unknown>;
     success: string;
@@ -281,6 +284,23 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     }
   };
 
+  const closeDeleteConfirmation = () => {
+    if (isDeleting) return;
+    setDeleteTarget(null);
+    setDeleteCode('');
+  };
+
+  const confirmUserDeletion = async () => {
+    if (!deleteTarget || !deleteCode.trim()) return;
+    setIsDeleting(true);
+    const deleted = await executeAction(
+      () => deleteAdminUser(deleteTarget.id, deleteCode.trim()),
+      'Аккаунт удалён.',
+    );
+    setIsDeleting(false);
+    if (deleted) closeDeleteConfirmation();
+  };
+
   const openDashboardView = (nextView: Exclude<View, 'files'>) => {
     setView(nextView);
     setSelectedUser(null);
@@ -434,6 +454,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
                 onLog={openUserLog}
                 onFiles={requestUserFiles}
                 onAction={runAction}
+                onDelete={setDeleteTarget}
               />
             </>
           ) : view === 'files' && selectedUser ? (
@@ -548,6 +569,46 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
               onClick={() => void confirmActivation()}
             >
               {isActivating ? 'Проверка…' : 'Активировать'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={closeDeleteConfirmation}
+        title="Подтверждение удаления аккаунта"
+      >
+        <div className="grid gap-4">
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-100">
+            Аккаунт {deleteTarget?.email} и связанные файлы будут удалены без возможности
+            восстановления.
+          </div>
+          <p className="text-sm text-gray-400">
+            Введите персональный код активации админ-панели. Пароль аккаунта не требуется.
+          </p>
+          <Input
+            autoFocus
+            label="Персональный код администратора"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            value={deleteCode}
+            onChange={(event) => setDeleteCode(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void confirmUserDeletion();
+            }}
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button variant="ghost" disabled={isDeleting} onClick={closeDeleteConfirmation}>
+              Отмена
+            </Button>
+            <Button
+              variant="danger"
+              disabled={isDeleting || !deleteCode.trim()}
+              onClick={() => void confirmUserDeletion()}
+            >
+              {isDeleting ? 'Проверка и удаление…' : 'Подтвердить удаление'}
             </Button>
           </div>
         </div>
@@ -993,6 +1054,7 @@ function UsersTable({
   onLog,
   onFiles,
   onAction,
+  onDelete,
 }: {
   users: AdminUser[];
   isLoading: boolean;
@@ -1000,6 +1062,7 @@ function UsersTable({
   onLog: (user: AdminUser) => void;
   onFiles: (user: AdminUser) => void;
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
+  onDelete: (user: AdminUser) => void;
 }) {
   if (isLoading)
     return <p className="py-10 text-center text-sm text-gray-400">Загрузка пользователей…</p>;
@@ -1027,6 +1090,7 @@ function UsersTable({
                 onLog={onLog}
                 onFiles={onFiles}
                 onAction={onAction}
+                onDelete={onDelete}
               />
             ))}
           </tbody>
@@ -1041,6 +1105,7 @@ function UsersTable({
             onLog={onLog}
             onFiles={onFiles}
             onAction={onAction}
+            onDelete={onDelete}
           />
         ))}
       </div>
@@ -1054,6 +1119,7 @@ function UserTableRow({
   onLog,
   onFiles,
   onAction,
+  onDelete,
 }: Parameters<typeof UserRow>[0]) {
   const protectedUser = user.role === 'superadmin';
   const changeRole = (role: string) => {
@@ -1066,10 +1132,6 @@ function UserTableRow({
     const days = Number(window.prompt('Количество дней блокировки:', '30'));
     if (!Number.isFinite(days) || days < 1) return toast.error('Укажите корректный срок.');
     void onAction(() => banAdminUser(user.id, reason, days), 'Пользователь заблокирован.');
-  };
-  const remove = () => {
-    if (window.confirm(`Удалить аккаунт ${user.email} и связанные файлы?`))
-      void onAction(() => deleteAdminUser(user.id), 'Аккаунт удалён.');
   };
   return (
     <tr className="align-middle transition-colors hover:bg-white/[0.03]">
@@ -1150,7 +1212,7 @@ function UserTableRow({
               size="sm"
               variant="danger"
               icon={<FaTrash />}
-              onClick={remove}
+              onClick={() => onDelete(user)}
               aria-label="Удалить пользователя"
             />
           )}
@@ -1166,12 +1228,14 @@ function UserRow({
   onLog,
   onFiles,
   onAction,
+  onDelete,
 }: {
   user: AdminUser;
   actorRole: 'admin' | 'superadmin';
   onLog: (user: AdminUser) => void;
   onFiles: (user: AdminUser) => void;
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
+  onDelete: (user: AdminUser) => void;
 }) {
   const protectedUser = user.role === 'superadmin';
   const changeRole = (role: string) => {
@@ -1187,10 +1251,6 @@ function UserRow({
     if (!Number.isFinite(days) || days < 1)
       return toast.error('Укажите корректное количество дней.');
     void onAction(() => banAdminUser(user.id, reason, days), 'Пользователь заблокирован.');
-  };
-  const remove = () => {
-    if (!window.confirm(`Удалить аккаунт ${user.email} и связанные файлы?`)) return;
-    void onAction(() => deleteAdminUser(user.id), 'Аккаунт удалён.');
   };
   return (
     <article className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-950/60">
@@ -1294,7 +1354,7 @@ function UserRow({
               </Button>
             ))}
           {actorRole === 'superadmin' && !protectedUser && (
-            <Button size="sm" variant="danger" icon={<FaTrash />} onClick={remove}>
+            <Button size="sm" variant="danger" icon={<FaTrash />} onClick={() => onDelete(user)}>
               Удалить
             </Button>
           )}
