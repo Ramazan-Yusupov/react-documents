@@ -16,6 +16,7 @@ dist-ssr
 supabase/migrations/*
 !supabase/migrations/202612120002_external_object_storage.sql
 !supabase/migrations/202612140005_admin_dashboard_analytics.sql
+!supabase/migrations/202612150001_subscription_foundation.sql
 
 public/test-files
 

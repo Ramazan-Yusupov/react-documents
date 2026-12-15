@@ -16,6 +16,9 @@ const ConversionPage = lazy(() =>
   import('@/pages/conversion').then((m) => ({ default: m.ConversionPage })),
 );
 const AdminPage = lazy(() => import('@/pages/admin').then((m) => ({ default: m.AdminPage })));
+const SubscriptionsPage = lazy(() =>
+  import('@/pages/subscriptions').then((m) => ({ default: m.SubscriptionsPage })),
+);
 
 function ConversionAccess() {
   const access = useUserRole();
@@ -40,6 +43,7 @@ export function AppRouter() {
         <Route path={PAGES.PROFILE} element={<ProfilePage />} />
         <Route path={PAGES.CONVERSION} element={<ConversionAccess />} />
         <Route path={PAGES.ADMIN} element={<AdminPage />} />
+        <Route path={PAGES.SUBSCRIPTIONS} element={<SubscriptionsPage />} />
         <Route path="/day/:day/material/:materialId" element={<MaterialPage />} />
 
         <Route path="*" element={<Navigate to={PAGES.TODAY} replace />} />

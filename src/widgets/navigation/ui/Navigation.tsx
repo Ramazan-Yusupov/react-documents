@@ -3,7 +3,13 @@ import { cn } from '@/shared/lib';
 import { AccountAvatar, useAccount, useUserRole } from '@/features/account';
 import { isSuperadminActivated } from '@/features/admin';
 import { useEffect, useState, type ReactNode } from 'react';
-import { FaArrowRightArrowLeft, FaGear, FaListCheck, FaUserShield } from 'react-icons/fa6';
+import {
+  FaArrowRightArrowLeft,
+  FaCreditCard,
+  FaGear,
+  FaListCheck,
+  FaUserShield,
+} from 'react-icons/fa6';
 import { NavLink } from 'react-router-dom';
 
 interface NavItem {
@@ -51,6 +57,7 @@ export function Navigation() {
     PUBLIC_ITEMS[0]!,
     ...(canConvert ? [CONVERSION_ITEM] : []),
     PUBLIC_ITEMS[1]!,
+    ...(canShowAdmin ? [{ to: PAGES.SUBSCRIPTIONS, label: 'Тарифы', icon: <FaCreditCard /> }] : []),
     ...(canShowAdmin ? [{ to: PAGES.ADMIN, label: 'Админ', icon: <FaUserShield /> }] : []),
   ];
   if (passwordRecovery || signupConfirmed) return null;
