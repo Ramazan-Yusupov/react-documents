@@ -12,7 +12,6 @@ interface SubscriptionPlanPreview {
   price_monthly_rub: number;
   material_storage_limit_bytes: number;
   max_file_size_bytes: number;
-  monthly_conversion_limit: number;
   features: unknown;
 }
 
@@ -49,7 +48,7 @@ function SubscriptionsPreview() {
       const { data, error: requestError } = await supabase
         .from('subscription_plans')
         .select(
-          'id,name,price_monthly_rub,material_storage_limit_bytes,max_file_size_bytes,monthly_conversion_limit,features',
+          'id,name,price_monthly_rub,material_storage_limit_bytes,max_file_size_bytes,features',
         )
         .eq('is_public', true)
         .order('sort_order');
@@ -93,7 +92,10 @@ function SubscriptionsPreview() {
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {plans.map((plan) => {
             const features = Array.isArray(plan.features)
-              ? plan.features.filter((item): item is string => typeof item === 'string')
+              ? plan.features.filter(
+                  (item): item is string =>
+                    typeof item === 'string' && !item.toLowerCase().includes('конвертац'),
+                )
               : [];
             return (
               <article
@@ -124,10 +126,6 @@ function SubscriptionsPreview() {
                     value={formatBytes(plan.material_storage_limit_bytes)}
                   />
                   <PlanLimit label="Размер файла" value={formatBytes(plan.max_file_size_bytes)} />
-                  <PlanLimit
-                    label="Конвертации"
-                    value={`${plan.monthly_conversion_limit} / месяц`}
-                  />
                 </dl>
 
                 <ul className="mt-5 grid gap-2 text-sm text-gray-400">
