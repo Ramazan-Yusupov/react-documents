@@ -89,8 +89,19 @@ export interface AdminMaterialFile {
 async function invoke<T>(body: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('Supabase не подключён.');
   const { data, error } = await supabase.functions.invoke('admin-users', { body });
-  if (error || data?.error)
-    throw new Error(data?.error || error?.message || 'Ошибка админ-панели.');
+  if (error || data?.error) {
+    let message = data?.error || error?.message || 'Ошибка админ-панели.';
+    const response = (error as { context?: unknown } | null)?.context;
+    if (response instanceof Response) {
+      try {
+        const details = (await response.clone().json()) as { error?: string };
+        if (details.error) message = details.error;
+      } catch {
+        // Ответ без JSON оставляет стандартное сообщение клиента Supabase.
+      }
+    }
+    throw new Error(message);
+  }
   return data as T;
 }
 

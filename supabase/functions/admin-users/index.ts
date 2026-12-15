@@ -245,7 +245,10 @@ Deno.serve(async (request) => {
       });
     }
 
-    if (!activated) return json({ error: 'Введите персональный код администратора.' }, 403);
+    // Удаление подтверждается отдельным свежим персональным кодом ниже. Оно не должно
+    // зависеть от 15-минутного токена, который мог истечь, пока страница была открыта.
+    if (!activated && action !== 'delete')
+      return json({ error: 'Введите персональный код администратора.' }, 403);
 
     if (action === 'notifications' || action === 'mark-notifications-read') {
       if (action === 'mark-notifications-read') {
@@ -714,6 +717,15 @@ Deno.serve(async (request) => {
         .from('conversion_jobs')
         .select('input_storage_path,output_storage_path')
         .eq('user_id', targetUserId);
+      const backupRows = await admin
+        .from('backup_archives')
+        .select('storage_path')
+        .eq('user_id', targetUserId);
+      const profileRow = await admin
+        .from('user_profiles')
+        .select('avatar_path')
+        .eq('user_id', targetUserId)
+        .maybeSingle();
       const materialPaths = (materialRows.data ?? [])
         .filter((row) => row.storage_provider !== 's3_primary')
         .flatMap((row) => [row.storage_path, row.preview_storage_path].filter(Boolean) as string[]);
@@ -723,6 +735,10 @@ Deno.serve(async (request) => {
       const conversionPaths = (conversionRows.data ?? []).flatMap(
         (row) => [row.input_storage_path, row.output_storage_path].filter(Boolean) as string[],
       );
+      const backupPaths = (backupRows.data ?? [])
+        .map((row) => row.storage_path)
+        .filter(Boolean) as string[];
+      const avatarPaths = profileRow.data?.avatar_path ? [profileRow.data.avatar_path] : [];
       for (let index = 0; index < materialPaths.length; index += 100) {
         await admin.storage.from('material-files').remove(materialPaths.slice(index, index + 100));
       }
@@ -739,12 +755,51 @@ Deno.serve(async (request) => {
           .from('conversion-files')
           .remove(conversionPaths.slice(index, index + 100));
       }
-      await writeAudit('user.deleted', targetUserId, 'critical', {
+      for (let index = 0; index < backupPaths.length; index += 100) {
+        await admin.storage.from('backup-archives').remove(backupPaths.slice(index, index + 100));
+      }
+      if (avatarPaths.length) await admin.storage.from('profile-avatars').remove(avatarPaths);
+
+      // Аудит должен сохраниться, но ссылки на auth.users не должны блокировать удаление.
+      await admin.from('audit_logs').update({ actor_id: null }).eq('actor_id', targetUserId);
+      await admin
+        .from('audit_logs')
+        .update({ target_user_id: null })
+        .eq('target_user_id', targetUserId);
+
+      const relatedTables = [
+        'verified_auth_sessions',
+        'trusted_auth_devices',
+        'auth_login_challenges',
+        'auth_login_attempts',
+        'admin_notification_state',
+        'admin_access_codes',
+        'account_subscriptions',
+        'backup_archives',
+        'conversion_jobs',
+        'material_files',
+        'account_quotas',
+        'account_plans',
+        'user_profiles',
+        'user_roles',
+      ];
+      for (const table of relatedTables) {
+        const { error: cleanupError } = await admin
+          .from(table)
+          .delete()
+          .eq('user_id', targetUserId);
+        if (cleanupError && cleanupError.code !== '42P01') {
+          return json({ error: `Не удалось очистить ${table}: ${cleanupError.message}` }, 400);
+        }
+      }
+
+      const { error } = await admin.auth.admin.deleteUser(targetUserId, false);
+      if (error) return json({ error: error.message }, 400);
+      await writeAudit('user.deleted', null, 'critical', {
+        deleted_user_id: targetUserId,
         target_email: targetEmail,
         deleted_by: actor.email,
       });
-      const { error } = await admin.auth.admin.deleteUser(targetUserId, false);
-      if (error) return json({ error: error.message }, 400);
       return json({ success: true });
     }
 
