@@ -1,10 +1,6 @@
-import { canUseAdminArea, useUserRole } from '@/features/account';
-import { isSuperadminActivated } from '@/features/admin';
-import { PAGES } from '@/shared/config';
 import { supabase } from '@/shared/config/supabase';
 import { Badge, Button } from '@/shared/ui';
 import { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
 
 interface SubscriptionPlanPreview {
   id: 'free' | 'pro' | 'premium' | 'enterprise';
@@ -16,17 +12,6 @@ interface SubscriptionPlanPreview {
 }
 
 export function SubscriptionsPage() {
-  const access = useUserRole();
-  if (access.isLoading) {
-    return (
-      <p role="status" className="py-10 text-center text-gray-400">
-        Проверка прав доступа…
-      </p>
-    );
-  }
-  if (!canUseAdminArea(access.role, isSuperadminActivated())) {
-    return <Navigate to={PAGES.TODAY} replace />;
-  }
   return <SubscriptionsPreview />;
 }
 
@@ -77,8 +62,8 @@ function SubscriptionsPreview() {
           <p className="font-semibold text-amber-200">Подписки ещё недоступны пользователям</p>
         </div>
         <p className="mt-2 text-sm text-amber-100/70">
-          Страница доступна только ADMIN и SUPERADMIN после подтверждения персональным кодом. Оплата
-          и самостоятельная смена тарифа отключены до согласования окончательных условий.
+          Страница доступна только пользователям с персонально выданным доступом. Оплата и
+          самостоятельная смена тарифа отключены до согласования окончательных условий.
         </p>
       </div>
 

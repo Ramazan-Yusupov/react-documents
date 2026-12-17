@@ -82,12 +82,20 @@ Deno.serve(async (request) => {
     .select('role,status')
     .eq('user_id', user.id)
     .single();
-  if (
-    accessError ||
-    access?.status !== 'active' ||
-    (access?.role !== 'admin' && access?.role !== 'superadmin')
-  ) {
-    return json({ error: 'Конвертация доступна только администраторам.' }, 403);
+  if (accessError || access?.status !== 'active') {
+    return json({ error: 'Аккаунт не имеет доступа к конвертации.' }, 403);
+  }
+  if (access.role !== 'superadmin') {
+    const { data: featureAccess } = await supabase
+      .from('user_feature_access')
+      .select('enabled')
+      .eq('user_id', user.id)
+      .eq('feature_key', 'conversion')
+      .eq('enabled', true)
+      .maybeSingle();
+    if (!featureAccess) {
+      return json({ error: 'Конвертация не выдана для этого аккаунта.' }, 403);
+    }
   }
 
   try {

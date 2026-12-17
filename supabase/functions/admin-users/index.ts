@@ -398,6 +398,17 @@ Deno.serve(async (request) => {
             .in('user_id', ids)
         : { data: [] };
       const quotaMap = new Map((quotas ?? []).map((row) => [row.user_id, row]));
+      const { data: featureRows } = ids.length
+        ? await admin
+            .from('user_feature_access')
+            .select('user_id,feature_key,enabled')
+            .in('user_id', ids)
+            .eq('enabled', true)
+        : { data: [] };
+      const featureMap = new Map<string, string[]>();
+      for (const row of featureRows ?? []) {
+        featureMap.set(row.user_id, [...(featureMap.get(row.user_id) ?? []), row.feature_key]);
+      }
       const visibleUsers = data.users.filter((user) => {
         const role = roleMap.get(user.id)?.role ?? 'user';
         if (role !== 'superadmin') return true;
@@ -424,6 +435,7 @@ Deno.serve(async (request) => {
             quotaMap.get(user.id)?.material_storage_limit_bytes ?? 104_857_600,
           maxFileSizeBytes: quotaMap.get(user.id)?.max_file_size_bytes ?? 52_428_800,
           monthlyConversionLimit: quotaMap.get(user.id)?.monthly_conversion_limit ?? 20,
+          featureAccess: featureMap.get(user.id) ?? [],
         })),
         page,
         total: Math.max(0, data.total - hiddenSuperadminCount),
@@ -487,6 +499,43 @@ Deno.serve(async (request) => {
     }
     const { data: targetAuth } = await admin.auth.admin.getUserById(targetUserId);
     const targetEmail = targetAuth.user?.email ?? null;
+
+    if (action === 'set-feature-access') {
+      const allowedFeatures = new Set(['conversion', 'subscriptions', 'test_today']);
+      const requestedFeatures = Array.isArray(body.features)
+        ? [...new Set(body.features.map(String))].filter((feature) => allowedFeatures.has(feature))
+        : [];
+      if (requestedFeatures.length !== (Array.isArray(body.features) ? body.features.length : 0)) {
+        return json({ error: 'Передан неизвестный доступ.' }, 400);
+      }
+      const { data: previousRows } = await admin
+        .from('user_feature_access')
+        .select('feature_key')
+        .eq('user_id', targetUserId)
+        .eq('enabled', true);
+      const { error: deleteError } = await admin
+        .from('user_feature_access')
+        .delete()
+        .eq('user_id', targetUserId);
+      if (deleteError) return json({ error: deleteError.message }, 400);
+      if (requestedFeatures.length) {
+        const { error: insertError } = await admin.from('user_feature_access').insert(
+          requestedFeatures.map((feature) => ({
+            user_id: targetUserId,
+            feature_key: feature,
+            enabled: true,
+            granted_by: actor.id,
+          })),
+        );
+        if (insertError) return json({ error: insertError.message }, 400);
+      }
+      await writeAudit('user.feature_access_changed', targetUserId, 'warning', {
+        target_email: targetEmail,
+        previous_features: (previousRows ?? []).map((row) => row.feature_key),
+        features: requestedFeatures,
+      });
+      return json({ success: true, features: requestedFeatures });
+    }
 
     if (action === 'list-material-files') {
       const reason = String(body.reason || '')
@@ -856,6 +905,7 @@ Deno.serve(async (request) => {
         'account_quotas',
         'account_plans',
         'user_profiles',
+        'user_feature_access',
         'user_roles',
       ];
       for (const table of relatedTables) {

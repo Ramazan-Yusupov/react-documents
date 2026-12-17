@@ -3,8 +3,9 @@ import { cn } from '@/shared/lib';
 import {
   AccountAvatar,
   canUseAdminArea,
-  canUseConversion,
+  canUseFeature,
   useAccount,
+  useFeatureAccess,
   useUserRole,
 } from '@/features/account';
 import { isSuperadminActivated } from '@/features/admin';
@@ -14,6 +15,7 @@ import {
   FaCreditCard,
   FaGear,
   FaListCheck,
+  FaFlask,
   FaUserShield,
 } from 'react-icons/fa6';
 import { NavLink } from 'react-router-dom';
@@ -38,6 +40,7 @@ const CONVERSION_ITEM: NavItem = {
 /** Общая шапка с навигацией и профилем пользователя. */
 export function Navigation() {
   const access = useUserRole();
+  const features = useFeatureAccess();
   const account = useAccount();
   const accountSessionKey = account ? `${account.id}:${account.last_sign_in_at ?? ''}` : '';
   const [revealedSessionKey, setRevealedSessionKey] = useState(() =>
@@ -55,16 +58,23 @@ export function Navigation() {
   const signupConfirmed =
     new URLSearchParams(window.location.search).get('signup-confirmed') === '1';
 
-  const canConvert = canUseConversion(access.role);
+  const canConvert = canUseFeature(access.role, features.conversion);
+  const canViewSubscriptions = canUseFeature(access.role, features.subscriptions);
+  const canViewTestToday = canUseFeature(access.role, features.test_today);
   const canShowAdmin = canUseAdminArea(
     access.role,
     Boolean(accountSessionKey) && revealedSessionKey === accountSessionKey,
   );
   const items = [
     PUBLIC_ITEMS[0]!,
+    ...(canViewTestToday
+      ? [{ to: PAGES.TEST_TODAY, label: 'Тест‑Сегодня', icon: <FaFlask /> }]
+      : []),
     ...(canConvert ? [CONVERSION_ITEM] : []),
     PUBLIC_ITEMS[1]!,
-    ...(canShowAdmin ? [{ to: PAGES.SUBSCRIPTIONS, label: 'Тарифы', icon: <FaCreditCard /> }] : []),
+    ...(canViewSubscriptions
+      ? [{ to: PAGES.SUBSCRIPTIONS, label: 'Тарифы', icon: <FaCreditCard /> }]
+      : []),
     ...(canShowAdmin ? [{ to: PAGES.ADMIN, label: 'Админ', icon: <FaUserShield /> }] : []),
   ];
   if (passwordRecovery || signupConfirmed) return null;

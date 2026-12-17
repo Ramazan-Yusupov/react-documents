@@ -1,5 +1,5 @@
 import { supabase } from '@/shared/config/supabase';
-import type { UserRole } from '@/features/account';
+import type { FeatureKey, UserRole } from '@/features/account';
 
 export interface AdminUser {
   id: string;
@@ -13,6 +13,7 @@ export interface AdminUser {
   materialStorageLimitBytes: number;
   maxFileSizeBytes: number;
   monthlyConversionLimit: number;
+  featureAccess: FeatureKey[];
 }
 
 export interface AuditLog {
@@ -268,6 +269,15 @@ export function setAdminUserQuotas(
     action: 'set-quotas',
     targetUserId,
     ...quotas,
+    activationToken: activationToken(),
+  });
+}
+
+export function setAdminUserFeatureAccess(targetUserId: string, features: FeatureKey[]) {
+  return invoke<{ success: true; features: FeatureKey[] }>({
+    action: 'set-feature-access',
+    targetUserId,
+    features,
     activationToken: activationToken(),
   });
 }

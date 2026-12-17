@@ -1,10 +1,8 @@
 import type { UserRole } from './useUserRole';
 
-/** Серверная конвертация доступна только административным ролям. */
-export function canUseConversion(
-  role: UserRole,
-): role is Extract<UserRole, 'admin' | 'superadmin'> {
-  return role === 'admin' || role === 'superadmin';
+/** SUPERADMIN имеет все возможности, остальным доступ выдаётся персонально. */
+export function canUseFeature(role: UserRole, granted: boolean) {
+  return role === 'superadmin' || granted;
 }
 
 /** Закрытые административные разделы дополнительно требуют персональной активации. */
@@ -12,5 +10,5 @@ export function canUseAdminArea(
   role: UserRole,
   isActivated: boolean,
 ): role is Extract<UserRole, 'admin' | 'superadmin'> {
-  return canUseConversion(role) && isActivated;
+  return (role === 'admin' || role === 'superadmin') && isActivated;
 }

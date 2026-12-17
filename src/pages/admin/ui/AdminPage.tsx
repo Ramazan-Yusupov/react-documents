@@ -1,4 +1,9 @@
-import { canUseAdminArea, useUserRole, type UserRole } from '@/features/account';
+import {
+  canUseAdminArea,
+  useUserRole,
+  type FeatureKey,
+  type UserRole,
+} from '@/features/account';
 import {
   ADMIN_AUDIT_EVENT,
   activateSuperadmin,
@@ -12,6 +17,7 @@ import {
   isSuperadminActivated,
   markAdminNotificationsRead,
   setAdminUserQuotas,
+  setAdminUserFeatureAccess,
   setAdminUserRole,
   unbanAdminUser,
   type AdminUser,
@@ -39,6 +45,7 @@ import {
   FaChartSimple,
   FaDownload,
   FaFolderOpen,
+  FaKey,
   FaRotate,
   FaShieldHalved,
   FaSliders,
@@ -82,6 +89,9 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   const [accessCode, setAccessCode] = useState('');
   const [isActivating, setIsActivating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [accessTarget, setAccessTarget] = useState<AdminUser | null>(null);
+  const [featureSelection, setFeatureSelection] = useState<FeatureKey[]>([]);
+  const [isSavingAccess, setIsSavingAccess] = useState(false);
   const [deleteCode, setDeleteCode] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [pendingAction, setPendingAction] = useState<{
@@ -300,6 +310,28 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
     if (deleted) closeDeleteConfirmation();
   };
 
+  const openFeatureAccess = (user: AdminUser) => {
+    setAccessTarget(user);
+    setFeatureSelection(user.featureAccess);
+  };
+
+  const closeFeatureAccess = () => {
+    if (isSavingAccess) return;
+    setAccessTarget(null);
+    setFeatureSelection([]);
+  };
+
+  const saveFeatureAccess = async () => {
+    if (!accessTarget) return;
+    setIsSavingAccess(true);
+    const saved = await runAction(
+      () => setAdminUserFeatureAccess(accessTarget.id, featureSelection),
+      'Персональные доступы обновлены.',
+    );
+    setIsSavingAccess(false);
+    if (saved) closeFeatureAccess();
+  };
+
   const openDashboardView = (nextView: Exclude<View, 'files'>) => {
     setView(nextView);
     setSelectedUser(null);
@@ -454,6 +486,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
                 onFiles={requestUserFiles}
                 onAction={runAction}
                 onDelete={setDeleteTarget}
+                onAccess={openFeatureAccess}
               />
             </>
           ) : view === 'files' && selectedUser ? (
@@ -502,6 +535,58 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
           )}
         </section>
       </div>
+
+      <Modal
+        open={Boolean(accessTarget)}
+        onClose={closeFeatureAccess}
+        title="Персональные доступы"
+      >
+        <div className="grid gap-4">
+          <p className="break-all text-sm text-gray-400">
+            Пользователь: <span className="text-white">{accessTarget?.email}</span>
+          </p>
+          <div className="grid gap-2">
+            {([
+              ['conversion', 'Конвертация', 'Серверная конвертация файлов'],
+              ['subscriptions', 'Тарифы', 'Закрытый предпросмотр будущих тарифов'],
+              ['test_today', 'Тест‑Сегодня', 'Экспериментальная копия страницы «Сегодня»'],
+            ] as const).map(([key, title, description]) => (
+              <label
+                key={key}
+                className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-black/20 p-3 hover:border-blue-500/40"
+              >
+                <input
+                  type="checkbox"
+                  className="mt-1 h-4 w-4 accent-blue-500"
+                  checked={featureSelection.includes(key)}
+                  onChange={(event) =>
+                    setFeatureSelection((current) =>
+                      event.target.checked
+                        ? [...current, key]
+                        : current.filter((feature) => feature !== key),
+                    )
+                  }
+                />
+                <span>
+                  <span className="block font-semibold text-white">{title}</span>
+                  <span className="mt-1 block text-xs text-gray-500">{description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-gray-500">
+            Изменения применятся после обновления страницы или следующего входа пользователя.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button variant="ghost" disabled={isSavingAccess} onClick={closeFeatureAccess}>
+              Отмена
+            </Button>
+            <Button disabled={isSavingAccess} onClick={() => void saveFeatureAccess()}>
+              {isSavingAccess ? 'Сохранение…' : 'Сохранить доступы'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={Boolean(fileAccessUser)}
@@ -1075,6 +1160,7 @@ function UsersTable({
   onFiles,
   onAction,
   onDelete,
+  onAccess,
 }: {
   users: AdminUser[];
   isLoading: boolean;
@@ -1083,6 +1169,7 @@ function UsersTable({
   onFiles: (user: AdminUser) => void;
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
   onDelete: (user: AdminUser) => void;
+  onAccess: (user: AdminUser) => void;
 }) {
   if (isLoading)
     return <p className="py-10 text-center text-sm text-gray-400">Загрузка пользователей…</p>;
@@ -1111,6 +1198,7 @@ function UsersTable({
                 onFiles={onFiles}
                 onAction={onAction}
                 onDelete={onDelete}
+                onAccess={onAccess}
               />
             ))}
           </tbody>
@@ -1126,6 +1214,7 @@ function UsersTable({
             onFiles={onFiles}
             onAction={onAction}
             onDelete={onDelete}
+            onAccess={onAccess}
           />
         ))}
       </div>
@@ -1140,6 +1229,7 @@ function UserTableRow({
   onFiles,
   onAction,
   onDelete,
+  onAccess,
 }: Parameters<typeof UserRow>[0]) {
   const protectedUser = user.role === 'superadmin';
   const changeRole = (role: string) => {
@@ -1198,6 +1288,16 @@ function UserTableRow({
       <td className="px-4 py-4">
         <div className="flex justify-end gap-2">
           {actorRole === 'superadmin' && !protectedUser && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<FaKey />}
+              onClick={() => onAccess(user)}
+            >
+              Доступы
+            </Button>
+          )}
+          {actorRole === 'superadmin' && !protectedUser && (
             <QuotaEditor user={user} onAction={onAction} />
           )}
           <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
@@ -1249,6 +1349,7 @@ function UserRow({
   onFiles,
   onAction,
   onDelete,
+  onAccess,
 }: {
   user: AdminUser;
   actorRole: 'admin' | 'superadmin';
@@ -1256,6 +1357,7 @@ function UserRow({
   onFiles: (user: AdminUser) => void;
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
   onDelete: (user: AdminUser) => void;
+  onAccess: (user: AdminUser) => void;
 }) {
   const protectedUser = user.role === 'superadmin';
   const changeRole = (role: string) => {
@@ -1345,6 +1447,11 @@ function UserRow({
         </div>
 
         <div className="grid gap-2 sm:flex sm:flex-wrap sm:justify-end">
+          {actorRole === 'superadmin' && !protectedUser && (
+            <Button size="sm" variant="ghost" icon={<FaKey />} onClick={() => onAccess(user)}>
+              Доступы
+            </Button>
+          )}
           {actorRole === 'superadmin' && !protectedUser && (
             <QuotaEditor user={user} onAction={onAction} />
           )}
@@ -2061,6 +2168,7 @@ function eventLabel(event: string) {
     'user.unbanned': 'Разблокировка пользователя',
     'user.deleted': 'Удаление пользователя',
     'user.quotas_changed': 'Изменение лимитов',
+    'user.feature_access_changed': 'Изменение персональных доступов',
     'auth.login_verified': 'Подтверждённый вход',
     'auth.login_success': 'Успешный этап входа',
     'auth.login_failed': 'Неудачная попытка входа',

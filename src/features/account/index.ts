@@ -6,5 +6,7 @@ export { ProfileEditor } from './ProfileEditor';
 export { useAccount } from './useAccount';
 export { useUserRole } from './useUserRole';
 export { useUserProfile } from './useUserProfile';
-export { canUseAdminArea, canUseConversion } from './accessPolicy';
+export { useFeatureAccess, FEATURE_KEYS } from './useFeatureAccess';
+export { canUseAdminArea, canUseFeature } from './accessPolicy';
+export type { FeatureAccess, FeatureKey } from './useFeatureAccess';
 export type { UserRole } from './useUserRole';

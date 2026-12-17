@@ -44,6 +44,7 @@ function eventLabel(eventType: string) {
     'admin.activation_failed': 'Неудачная попытка открыть админ-панель.',
     'admin.code_password_failed': 'Неверный пароль при изменении кода администратора.',
     'user.role_changed': 'Изменена роль пользователя.',
+    'user.feature_access_changed': 'Изменены персональные доступы пользователя.',
     'user.banned': 'Пользователь заблокирован.',
     'user.deleted': 'Пользователь удалён.',
   };

@@ -1,6 +1,7 @@
 export const PAGES = {
   TODAY: '/',
   CONVERSION: '/conversion',
+  TEST_TODAY: '/test-today',
   ADMIN: '/admin',
   SUBSCRIPTIONS: '/subscriptions',
   SETTINGS: '/settings',

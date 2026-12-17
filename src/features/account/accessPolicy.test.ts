@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { canUseAdminArea, canUseConversion } from './accessPolicy';
+import { canUseAdminArea, canUseFeature } from './accessPolicy';
 import type { UserRole } from './useUserRole';
 
 describe('матрица доступа ролей', () => {
-  it.each<[UserRole, boolean]>([
-    ['user', false],
-    ['admin', true],
-    ['superadmin', true],
-  ])('доступ к конвертации для %s: %s', (role, expected) => {
-    expect(canUseConversion(role)).toBe(expected);
+  it.each<[UserRole, boolean, boolean]>([
+    ['user', false, false],
+    ['user', true, true],
+    ['admin', false, false],
+    ['admin', true, true],
+    ['superadmin', false, true],
+    ['superadmin', true, true],
+  ])('персональный доступ для %s при выдаче %s: %s', (role, granted, expected) => {
+    expect(canUseFeature(role, granted)).toBe(expected);
   });
 
   it.each<[UserRole, boolean, boolean]>([
