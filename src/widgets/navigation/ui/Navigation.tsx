@@ -1,6 +1,12 @@
 import { PAGES } from '@/shared/config';
 import { cn } from '@/shared/lib';
-import { AccountAvatar, useAccount, useUserRole } from '@/features/account';
+import {
+  AccountAvatar,
+  canUseAdminArea,
+  canUseConversion,
+  useAccount,
+  useUserRole,
+} from '@/features/account';
 import { isSuperadminActivated } from '@/features/admin';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
@@ -49,10 +55,11 @@ export function Navigation() {
   const signupConfirmed =
     new URLSearchParams(window.location.search).get('signup-confirmed') === '1';
 
-  const canConvert = access.role === 'admin' || access.role === 'superadmin';
-  const canShowAdmin =
-    (access.role === 'admin' || access.role === 'superadmin') &&
-    revealedSessionKey === accountSessionKey;
+  const canConvert = canUseConversion(access.role);
+  const canShowAdmin = canUseAdminArea(
+    access.role,
+    Boolean(accountSessionKey) && revealedSessionKey === accountSessionKey,
+  );
   const items = [
     PUBLIC_ITEMS[0]!,
     ...(canConvert ? [CONVERSION_ITEM] : []),

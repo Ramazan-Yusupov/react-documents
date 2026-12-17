@@ -1,4 +1,4 @@
-import { useUserRole, type UserRole } from '@/features/account';
+import { canUseAdminArea, useUserRole, type UserRole } from '@/features/account';
 import {
   ADMIN_AUDIT_EVENT,
   activateSuperadmin,
@@ -58,9 +58,8 @@ export function AdminPage() {
         Проверка прав доступа…
       </p>
     );
-  if (access.role !== 'admin' && access.role !== 'superadmin')
+  if (!canUseAdminArea(access.role, isSuperadminActivated()))
     return <Navigate to={PAGES.TODAY} replace />;
-  if (!isSuperadminActivated()) return <Navigate to={PAGES.TODAY} replace />;
   return <AdminPanel actorRole={access.role} />;
 }
 

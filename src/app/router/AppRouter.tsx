@@ -1,5 +1,5 @@
 import { PAGES } from '@/shared/config';
-import { useUserRole } from '@/features/account';
+import { canUseConversion, useUserRole } from '@/features/account';
 import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
@@ -28,7 +28,7 @@ function ConversionAccess() {
         Проверка прав доступа…
       </p>
     );
-  if (access.role !== 'admin' && access.role !== 'superadmin') {
+  if (!canUseConversion(access.role)) {
     return <Navigate to={PAGES.TODAY} replace />;
   }
   return <ConversionPage />;

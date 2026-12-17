@@ -50,6 +50,14 @@ Deno.serve(async (request) => {
   const { data: authData, error: authError } = await userClient.auth.getUser();
   const user = authData.user;
   if (authError || !user) return json({ error: 'Unauthorized' }, 401);
+  const [{ data: verifiedSession }, { data: access, error: accessError }] = await Promise.all([
+    userClient.rpc('current_session_is_verified'),
+    admin.from('user_roles').select('status').eq('user_id', user.id).single(),
+  ]);
+  if (!verifiedSession)
+    return json({ error: 'Требуется подтверждение входа кодом из письма.' }, 403);
+  if (accessError || access?.status !== 'active')
+    return json({ error: 'Аккаунт заблокирован или недоступен.' }, 403);
 
   let body: Record<string, unknown>;
   try {

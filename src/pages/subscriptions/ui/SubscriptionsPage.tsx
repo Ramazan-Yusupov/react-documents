@@ -1,4 +1,4 @@
-import { useUserRole } from '@/features/account';
+import { canUseAdminArea, useUserRole } from '@/features/account';
 import { isSuperadminActivated } from '@/features/admin';
 import { PAGES } from '@/shared/config';
 import { supabase } from '@/shared/config/supabase';
@@ -24,7 +24,7 @@ export function SubscriptionsPage() {
       </p>
     );
   }
-  if ((access.role !== 'admin' && access.role !== 'superadmin') || !isSuperadminActivated()) {
+  if (!canUseAdminArea(access.role, isSuperadminActivated())) {
     return <Navigate to={PAGES.TODAY} replace />;
   }
   return <SubscriptionsPreview />;

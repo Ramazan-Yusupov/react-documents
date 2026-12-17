@@ -6,4 +6,5 @@ export { ProfileEditor } from './ProfileEditor';
 export { useAccount } from './useAccount';
 export { useUserRole } from './useUserRole';
 export { useUserProfile } from './useUserProfile';
+export { canUseAdminArea, canUseConversion } from './accessPolicy';
 export type { UserRole } from './useUserRole';
