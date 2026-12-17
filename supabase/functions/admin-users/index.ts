@@ -293,7 +293,9 @@ Deno.serve(async (request) => {
     }
 
     if (action === 'stats') {
-      const { data, error } = await admin.rpc('admin_system_stats');
+      const { data, error } = await admin.rpc('admin_system_stats_private', {
+        include_superadmin: superadminActivated,
+      });
       if (error) return json({ error: error.message }, 400);
       return json({ stats: data });
     }
@@ -301,7 +303,8 @@ Deno.serve(async (request) => {
     if (action === 'dashboard-analytics') {
       const requestedPeriod = Number(body.periodDays);
       const periodDays = [7, 30, 90].includes(requestedPeriod) ? requestedPeriod : 30;
-      const { data, error } = await admin.rpc('admin_dashboard_analytics', {
+      const { data, error } = await admin.rpc('admin_dashboard_analytics_private', {
+        include_superadmin: superadminActivated,
         period_days: periodDays,
       });
       if (error) return json({ error: error.message }, 400);
@@ -335,6 +338,13 @@ Deno.serve(async (request) => {
         if (role !== 'superadmin') return true;
         return superadminActivated && user.id === actor.id;
       });
+      const { count: totalSuperadmins } = await admin
+        .from('user_roles')
+        .select('user_id', { count: 'exact', head: true })
+        .eq('role', 'superadmin');
+      const hiddenSuperadminCount = superadminActivated
+        ? 0
+        : (totalSuperadmins ?? 0);
       return json({
         users: visibleUsers.map((user) => ({
           id: user.id,
@@ -351,7 +361,7 @@ Deno.serve(async (request) => {
           monthlyConversionLimit: quotaMap.get(user.id)?.monthly_conversion_limit ?? 20,
         })),
         page,
-        total: data.total,
+        total: Math.max(0, data.total - hiddenSuperadminCount),
         actorRole: actorAccess.role,
         actorId: actor.id,
         selfRevealed: superadminActivated,

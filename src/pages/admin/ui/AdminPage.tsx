@@ -493,7 +493,13 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
               securityOnly
             />
           ) : (
-            <StatsPanel stats={stats} analytics={analytics} logs={logs} isLoading={isLoading} />
+            <StatsPanel
+              stats={stats}
+              analytics={analytics}
+              logs={logs}
+              isLoading={isLoading}
+              actorRole={actorRole}
+            />
           )}
         </section>
       </div>
@@ -656,11 +662,13 @@ function StatsPanel({
   analytics,
   logs,
   isLoading,
+  actorRole,
 }: {
   stats: AdminStats | null;
   analytics: AdminAnalytics | null;
   logs: AuditLog[];
   isLoading: boolean;
+  actorRole: 'admin' | 'superadmin';
 }) {
   const [period, setPeriod] = useState<7 | 30 | 90>(7);
   const [dashboardNow] = useState(() => new Date());
@@ -831,7 +839,7 @@ function StatsPanel({
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
-        <RoleDistribution stats={stats} />
+        <RoleDistribution stats={stats} showSuperadmin={actorRole === 'superadmin'} />
         <section className="rounded-2xl border border-slate-700 bg-slate-950/60 p-4 sm:p-5">
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
@@ -879,7 +887,9 @@ function StatsPanel({
         <StatsGroup title="Роли и доступ">
           <StatsLine label="USER" value={stats.users.user} />
           <StatsLine label="ADMIN" value={stats.users.admin} />
-          <StatsLine label="SUPERADMIN" value={stats.users.superadmin} />
+          {actorRole === 'superadmin' && (
+            <StatsLine label="SUPERADMIN" value={stats.users.superadmin} />
+          )}
           <StatsLine
             label="Заблокированы"
             value={stats.users.banned}
@@ -939,8 +949,17 @@ function AnalyticsFact({
   );
 }
 
-function RoleDistribution({ stats }: { stats: AdminStats }) {
-  const total = Math.max(1, stats.users.user + stats.users.admin + stats.users.superadmin);
+function RoleDistribution({
+  stats,
+  showSuperadmin,
+}: {
+  stats: AdminStats;
+  showSuperadmin: boolean;
+}) {
+  const total = Math.max(
+    1,
+    stats.users.user + stats.users.admin + (showSuperadmin ? stats.users.superadmin : 0),
+  );
   const userEnd = (stats.users.user / total) * 100;
   const adminEnd = userEnd + (stats.users.admin / total) * 100;
   const background = `conic-gradient(#3b82f6 0 ${userEnd}%, #8b5cf6 ${userEnd}% ${adminEnd}%, #f59e0b ${adminEnd}% 100%)`;
@@ -961,7 +980,9 @@ function RoleDistribution({ stats }: { stats: AdminStats }) {
         <div className="grid flex-1 gap-2 text-sm">
           <RoleLegend color="bg-blue-500" label="USER" value={stats.users.user} />
           <RoleLegend color="bg-violet-500" label="ADMIN" value={stats.users.admin} />
-          <RoleLegend color="bg-amber-500" label="SUPERADMIN" value={stats.users.superadmin} />
+          {showSuperadmin && (
+            <RoleLegend color="bg-amber-500" label="SUPERADMIN" value={stats.users.superadmin} />
+          )}
         </div>
       </div>
     </section>
