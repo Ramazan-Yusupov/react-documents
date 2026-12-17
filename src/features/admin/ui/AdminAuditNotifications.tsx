@@ -9,9 +9,24 @@ export const ADMIN_AUDIT_EVENT = 'admin-audit-event';
 
 interface AuditInsert {
   id: number;
+  actor_id: string | null;
+  target_user_id: string | null;
   event_type: string;
   severity: 'info' | 'warning' | 'error' | 'critical';
+  entity_type: string | null;
+  entity_id: string | null;
   created_at: string;
+}
+
+function notificationFingerprint(log: AuditInsert) {
+  return [
+    log.event_type,
+    log.severity,
+    log.actor_id ?? 'system',
+    log.target_user_id ?? 'none',
+    log.entity_type ?? 'none',
+    log.entity_id ?? 'none',
+  ].join(':');
 }
 
 function notificationTitle(severity: AuditInsert['severity']) {
@@ -50,6 +65,8 @@ export function AdminAuditNotifications() {
     )
       return;
 
+    const recentlyShown = new Map<string, number>();
+
     const channel = supabase
       .channel('admin-audit-browser-notifications')
       .on(
@@ -65,9 +82,18 @@ export function AdminAuditNotifications() {
             !['warning', 'error', 'critical'].includes(log.severity)
           )
             return;
+          const fingerprint = notificationFingerprint(log);
+          const now = Date.now();
+          const suppressionWindow = log.severity === 'critical' ? 15_000 : 60_000;
+          const previous = recentlyShown.get(fingerprint) ?? 0;
+          if (now - previous < suppressionWindow) return;
+          recentlyShown.set(fingerprint, now);
+          for (const [key, shownAt] of recentlyShown) {
+            if (now - shownAt > 10 * 60_000) recentlyShown.delete(key);
+          }
           const notification = new Notification(notificationTitle(log.severity), {
             body: `${eventLabel(log.event_type)} Войдите в админ-панель по коду и проверьте журнал.`,
-            tag: `audit-${log.id}`,
+            tag: `audit-${fingerprint}`,
             requireInteraction: log.severity === 'critical',
           });
           notification.onclick = (event) => {

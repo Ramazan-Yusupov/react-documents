@@ -118,6 +118,68 @@ function safeEqual(left: string, right: string) {
   return difference === 0;
 }
 
+type AuditNotificationRow = {
+  id: number;
+  actor_id: string | null;
+  target_user_id: string | null;
+  event_type: string;
+  severity: string;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  details?: Record<string, unknown> | null;
+  created_at: string;
+  [key: string]: unknown;
+};
+
+function notificationFingerprint(log: AuditNotificationRow) {
+  const details = log.details ?? {};
+  const distinguishingDetails = {
+    file_id: details.file_id ?? null,
+    material_id: details.material_id ?? null,
+    login: details.login ?? null,
+    stage: details.stage ?? null,
+    target_email: details.target_email ?? null,
+  };
+  return JSON.stringify([
+    log.event_type,
+    log.severity,
+    log.actor_id,
+    log.target_user_id,
+    log.entity_type,
+    log.entity_id,
+    distinguishingDetails,
+  ]);
+}
+
+function collapseAuditNotifications(rows: AuditNotificationRow[]) {
+  const windowMs = 5 * 60 * 1000;
+  const groups = new Map<
+    string,
+    { latest: AuditNotificationRow; firstOccurrenceAt: string; repeatCount: number }
+  >();
+
+  for (const row of rows) {
+    const timestamp = new Date(row.created_at).getTime();
+    const bucket = Number.isFinite(timestamp) ? Math.floor(timestamp / windowMs) : row.id;
+    const key = `${notificationFingerprint(row)}:${bucket}`;
+    const group = groups.get(key);
+    if (group) {
+      group.repeatCount += 1;
+      group.firstOccurrenceAt = row.created_at;
+    } else {
+      groups.set(key, { latest: row, firstOccurrenceAt: row.created_at, repeatCount: 1 });
+    }
+  }
+
+  return [...groups.values()]
+    .map(({ latest, firstOccurrenceAt, repeatCount }) => ({
+      ...latest,
+      notification_repeat_count: repeatCount,
+      notification_first_occurrence_at: firstOccurrenceAt,
+    }))
+    .sort((left, right) => right.created_at.localeCompare(left.created_at));
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -280,11 +342,14 @@ Deno.serve(async (request) => {
         .select('user_id')
         .eq('role', 'superadmin');
       const superIds = new Set((superRows ?? []).map((row) => row.user_id));
-      const notifications = superadminActivated
+      const visibleNotifications = superadminActivated
         ? (data ?? [])
         : (data ?? []).filter(
             (log) => !superIds.has(log.actor_id ?? '') && !superIds.has(log.target_user_id ?? ''),
           );
+      const notifications = collapseAuditNotifications(
+        visibleNotifications as AuditNotificationRow[],
+      );
       return json({
         notifications,
         lastReadAt,

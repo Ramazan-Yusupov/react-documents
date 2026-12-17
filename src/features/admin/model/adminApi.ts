@@ -24,6 +24,8 @@ export interface AuditLog {
   request_id: string;
   details: Record<string, unknown>;
   created_at: string;
+  notification_repeat_count?: number;
+  notification_first_occurrence_at?: string;
 }
 
 export interface AdminStats {

@@ -1871,6 +1871,9 @@ function AuditTableRow({
         <div className="flex items-center gap-2">
           <span className={`size-2 shrink-0 rounded-full ${severityColor}`} />
           <span className="font-semibold text-gray-200">{eventLabel(log.event_type)}</span>
+          {(log.notification_repeat_count ?? 1) > 1 && (
+            <Badge text={`×${log.notification_repeat_count}`} color="yellow" size="sm" />
+          )}
           {unread && <Badge text="НОВОЕ" color="blue" size="sm" />}
         </div>
       </td>
@@ -1903,6 +1906,13 @@ function AuditRow({ log, unread = false }: { log: AuditLog; unread?: boolean }) 
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-semibold text-blue-300">{eventLabel(log.event_type)}</p>
+            {(log.notification_repeat_count ?? 1) > 1 && (
+              <Badge
+                text={`Повторено ${log.notification_repeat_count} раз`}
+                color="yellow"
+                size="sm"
+              />
+            )}
             {unread && <Badge text="НОВОЕ" color="blue" size="sm" />}
           </div>
           <p className="mt-1 text-xs text-gray-500">{formatDate(log.created_at)}</p>
