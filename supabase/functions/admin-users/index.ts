@@ -511,9 +511,6 @@ Deno.serve(async (request) => {
     if (!targetAccess) return json({ error: 'Пользователь не найден.' }, 404);
     if (targetAccess.role === 'superadmin')
       return json({ error: 'SUPERADMIN защищён от изменений.' }, 403);
-    if (targetAccess.role === 'admin' && actorAccess.role !== 'superadmin') {
-      return json({ error: 'Только SUPERADMIN может управлять администраторами.' }, 403);
-    }
     const { data: targetAuth } = await admin.auth.admin.getUserById(targetUserId);
     const targetEmail = targetAuth.user?.email ?? null;
 

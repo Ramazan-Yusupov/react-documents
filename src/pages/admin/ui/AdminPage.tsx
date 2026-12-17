@@ -88,6 +88,7 @@ function AdminPanel({
 }) {
   const [view, setView] = useState<View>('stats');
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [actorId, setActorId] = useState('');
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
@@ -122,6 +123,7 @@ function AdminPanel({
     try {
       const result = await getAdminUsers(1);
       setUsers(result.users);
+      setActorId(result.actorId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось загрузить пользователей.');
     } finally {
@@ -190,6 +192,7 @@ function AdminPanel({
       .then(([usersResult, statsResult, analyticsResult, logsResult]) => {
         if (active) {
           setUsers(usersResult.users);
+          setActorId(usersResult.actorId);
           setStats(statsResult.stats);
           setAnalytics(analyticsResult.analytics);
           setLogs(logsResult.logs);
@@ -523,6 +526,7 @@ function AdminPanel({
                 users={filteredUsers}
                 isLoading={isLoading}
                 actorRole={actorRole}
+                actorId={actorId}
                 onLog={openUserLog}
                 onFiles={requestUserFiles}
                 onAction={runAction}
@@ -1219,6 +1223,7 @@ function UsersTable({
   users,
   isLoading,
   actorRole,
+  actorId,
   onLog,
   onFiles,
   onAction,
@@ -1229,6 +1234,7 @@ function UsersTable({
   users: AdminUser[];
   isLoading: boolean;
   actorRole: 'admin' | 'superadmin';
+  actorId: string;
   onLog: (user: AdminUser) => void;
   onFiles: (user: AdminUser) => void;
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
@@ -1259,6 +1265,7 @@ function UsersTable({
                 key={user.id}
                 user={user}
                 actorRole={actorRole}
+                actorId={actorId}
                 onLog={onLog}
                 onFiles={onFiles}
                 onAction={onAction}
@@ -1276,6 +1283,7 @@ function UsersTable({
             key={user.id}
             user={user}
             actorRole={actorRole}
+            actorId={actorId}
             onLog={onLog}
             onFiles={onFiles}
             onAction={onAction}
@@ -1292,6 +1300,7 @@ function UsersTable({
 function UserTableRow({
   user,
   actorRole,
+  actorId,
   onLog,
   onFiles,
   onAction,
@@ -1300,7 +1309,7 @@ function UserTableRow({
   permissions,
 }: Parameters<typeof UserRow>[0]) {
   const protectedUser = user.role === 'superadmin';
-  const manageableTarget = !protectedUser && (actorRole === 'superadmin' || user.role === 'user');
+  const manageableTarget = !protectedUser && user.id !== actorId;
   const canManageRoles =
     manageableTarget && (actorRole === 'superadmin' || permissions.admin_manage_roles);
   const canManageQuotas =
@@ -1420,6 +1429,7 @@ function UserTableRow({
 function UserRow({
   user,
   actorRole,
+  actorId,
   onLog,
   onFiles,
   onAction,
@@ -1429,6 +1439,7 @@ function UserRow({
 }: {
   user: AdminUser;
   actorRole: 'admin' | 'superadmin';
+  actorId: string;
   onLog: (user: AdminUser) => void;
   onFiles: (user: AdminUser) => void;
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
@@ -1437,7 +1448,7 @@ function UserRow({
   permissions: AdminActionAccess;
 }) {
   const protectedUser = user.role === 'superadmin';
-  const manageableTarget = !protectedUser && (actorRole === 'superadmin' || user.role === 'user');
+  const manageableTarget = !protectedUser && user.id !== actorId;
   const canManageRoles =
     manageableTarget && (actorRole === 'superadmin' || permissions.admin_manage_roles);
   const canManageQuotas =
