@@ -1,6 +1,14 @@
 create table if not exists public.user_feature_access (
   user_id uuid not null references auth.users(id) on delete cascade,
-  feature_key text not null check (feature_key in ('conversion', 'subscriptions', 'test_today')),
+  feature_key text not null check (feature_key in (
+    'conversion',
+    'subscriptions',
+    'test_today',
+    'admin_ban_users',
+    'admin_manage_quotas',
+    'admin_delete_users',
+    'admin_manage_roles'
+  )),
   enabled boolean not null default true,
   granted_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),

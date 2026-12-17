@@ -273,11 +273,16 @@ export function setAdminUserQuotas(
   });
 }
 
-export function setAdminUserFeatureAccess(targetUserId: string, features: FeatureKey[]) {
+export function setAdminUserFeatureAccess(
+  targetUserId: string,
+  features: FeatureKey[],
+  sensitiveGrantToken?: string,
+) {
   return invoke<{ success: true; features: FeatureKey[] }>({
     action: 'set-feature-access',
     targetUserId,
     features,
+    sensitiveGrantToken,
     activationToken: activationToken(),
   });
 }

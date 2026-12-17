@@ -471,11 +471,28 @@ Deno.serve(async (request) => {
     }
 
     const readOnlyFileAction = action === 'list-material-files' || action === 'material-file-url';
+    const administrativePermissionByAction: Record<string, string> = {
+      'set-quotas': 'admin_manage_quotas',
+      'set-role': 'admin_manage_roles',
+      ban: 'admin_ban_users',
+      unban: 'admin_ban_users',
+      delete: 'admin_delete_users',
+    };
     if (actorAccess.role !== 'superadmin' && !readOnlyFileAction) {
-      return json(
-        { error: 'ADMIN имеет доступ только к просмотру пользователей, журналов и материалов.' },
-        403,
-      );
+      const requiredPermission = administrativePermissionByAction[action];
+      if (!requiredPermission) {
+        return json({ error: 'Это действие доступно только SUPERADMIN.' }, 403);
+      }
+      const { data: permission } = await admin
+        .from('user_feature_access')
+        .select('feature_key')
+        .eq('user_id', actor.id)
+        .eq('feature_key', requiredPermission)
+        .eq('enabled', true)
+        .maybeSingle();
+      if (!permission) {
+        return json({ error: 'SUPERADMIN не предоставил доступ к этому действию.' }, 403);
+      }
     }
 
     if (!activated) {
@@ -501,7 +518,24 @@ Deno.serve(async (request) => {
     const targetEmail = targetAuth.user?.email ?? null;
 
     if (action === 'set-feature-access') {
-      const allowedFeatures = new Set(['conversion', 'subscriptions', 'test_today']);
+      if (actorAccess.role !== 'superadmin') {
+        return json({ error: 'Только SUPERADMIN выдаёт персональные доступы.' }, 403);
+      }
+      const allowedFeatures = new Set([
+        'conversion',
+        'subscriptions',
+        'test_today',
+        'admin_ban_users',
+        'admin_manage_quotas',
+        'admin_delete_users',
+        'admin_manage_roles',
+      ]);
+      const administrativeFeatures = new Set([
+        'admin_ban_users',
+        'admin_manage_quotas',
+        'admin_delete_users',
+        'admin_manage_roles',
+      ]);
       const requestedFeatures = Array.isArray(body.features)
         ? [...new Set(body.features.map(String))].filter((feature) => allowedFeatures.has(feature))
         : [];
@@ -513,6 +547,29 @@ Deno.serve(async (request) => {
         .select('feature_key')
         .eq('user_id', targetUserId)
         .eq('enabled', true);
+      if (
+        targetAccess.role !== 'admin' &&
+        requestedFeatures.some((feature) => administrativeFeatures.has(feature))
+      ) {
+        return json({ error: 'Управляющие права можно выдавать только роли ADMIN.' }, 400);
+      }
+      const previousFeatures = new Set((previousRows ?? []).map((row) => row.feature_key));
+      if (
+        requestedFeatures.includes('admin_delete_users') &&
+        !previousFeatures.has('admin_delete_users')
+      ) {
+        const passwordConfirmed = await verifyActivationToken(
+          body.sensitiveGrantToken,
+          actor.id,
+          `${tokenSecret}:setup-code`,
+        );
+        if (!passwordConfirmed) {
+          return json(
+            { error: 'Подтвердите пароль SUPERADMIN для выдачи права удаления.' },
+            403,
+          );
+        }
+      }
       const { error: deleteError } = await admin
         .from('user_feature_access')
         .delete()
@@ -743,8 +800,6 @@ Deno.serve(async (request) => {
     }
 
     if (action === 'set-role') {
-      if (actorAccess.role !== 'superadmin')
-        return json({ error: 'Только SUPERADMIN изменяет роли.' }, 403);
       const role = body.role === 'admin' ? 'admin' : body.role === 'user' ? 'user' : null;
       if (!role) return json({ error: 'Недопустимая роль.' }, 400);
       const { error } = await admin
@@ -752,6 +807,19 @@ Deno.serve(async (request) => {
         .update({ role, updated_at: new Date().toISOString() })
         .eq('user_id', targetUserId);
       if (error) return json({ error: error.message }, 400);
+      if (role === 'user') {
+        const { error: revokeError } = await admin
+          .from('user_feature_access')
+          .delete()
+          .eq('user_id', targetUserId)
+          .in('feature_key', [
+            'admin_ban_users',
+            'admin_manage_quotas',
+            'admin_delete_users',
+            'admin_manage_roles',
+          ]);
+        if (revokeError) return json({ error: revokeError.message }, 400);
+      }
       await writeAudit('user.role_changed', targetUserId, 'warning', {
         target_email: targetEmail,
         previous_role: targetAccess.role,
@@ -813,8 +881,6 @@ Deno.serve(async (request) => {
     }
 
     if (action === 'delete') {
-      if (actorAccess.role !== 'superadmin')
-        return json({ error: 'Только SUPERADMIN удаляет аккаунты.' }, 403);
       const { data: savedCode } = await admin
         .from('admin_access_codes')
         .select('code_salt,code_hash')

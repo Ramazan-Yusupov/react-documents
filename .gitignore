@@ -18,6 +18,7 @@ supabase/migrations/*
 !supabase/migrations/202612140005_admin_dashboard_analytics.sql
 !supabase/migrations/202612150001_subscription_foundation.sql
 !supabase/migrations/202612170001_user_feature_access.sql
+!supabase/migrations/202612170002_expand_user_feature_access.sql
 
 public/test-files
 

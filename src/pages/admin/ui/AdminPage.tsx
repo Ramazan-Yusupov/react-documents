@@ -1,6 +1,8 @@
 import {
   canUseAdminArea,
+  useFeatureAccess,
   useUserRole,
+  type FeatureAccess,
   type FeatureKey,
   type UserRole,
 } from '@/features/account';
@@ -20,6 +22,7 @@ import {
   setAdminUserFeatureAccess,
   setAdminUserRole,
   unbanAdminUser,
+  verifyAdminPassword,
   type AdminUser,
   type AdminAnalytics,
   type AdminStats,
@@ -59,7 +62,8 @@ type View = 'users' | 'audit' | 'security' | 'stats' | 'files' | 'notifications'
 
 export function AdminPage() {
   const access = useUserRole();
-  if (access.isLoading)
+  const permissions = useFeatureAccess();
+  if (access.isLoading || permissions.isLoading)
     return (
       <p role="status" className="text-gray-400">
         Проверка прав доступа…
@@ -67,10 +71,21 @@ export function AdminPage() {
     );
   if (!canUseAdminArea(access.role, isSuperadminActivated()))
     return <Navigate to={PAGES.TODAY} replace />;
-  return <AdminPanel actorRole={access.role} />;
+  return <AdminPanel actorRole={access.role} permissions={permissions} />;
 }
 
-function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'superadmin'> }) {
+type AdminActionAccess = Pick<
+  FeatureAccess,
+  'admin_ban_users' | 'admin_manage_quotas' | 'admin_delete_users' | 'admin_manage_roles'
+>;
+
+function AdminPanel({
+  actorRole,
+  permissions,
+}: {
+  actorRole: Extract<UserRole, 'admin' | 'superadmin'>;
+  permissions: AdminActionAccess;
+}) {
   const [view, setView] = useState<View>('stats');
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -91,6 +106,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [accessTarget, setAccessTarget] = useState<AdminUser | null>(null);
   const [featureSelection, setFeatureSelection] = useState<FeatureKey[]>([]);
+  const [featurePassword, setFeaturePassword] = useState('');
   const [isSavingAccess, setIsSavingAccess] = useState(false);
   const [deleteCode, setDeleteCode] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
@@ -312,20 +328,45 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
 
   const openFeatureAccess = (user: AdminUser) => {
     setAccessTarget(user);
-    setFeatureSelection(user.featureAccess);
+    setFeatureSelection(
+      user.role === 'admin'
+        ? user.featureAccess
+        : user.featureAccess.filter((feature) => !feature.startsWith('admin_')),
+    );
+    setFeaturePassword('');
   };
 
   const closeFeatureAccess = () => {
     if (isSavingAccess) return;
     setAccessTarget(null);
     setFeatureSelection([]);
+    setFeaturePassword('');
   };
 
   const saveFeatureAccess = async () => {
     if (!accessTarget) return;
     setIsSavingAccess(true);
+    let sensitiveGrantToken: string | undefined;
+    const grantsDeletion =
+      featureSelection.includes('admin_delete_users') &&
+      !accessTarget.featureAccess.includes('admin_delete_users');
+    if (grantsDeletion) {
+      if (!featurePassword) {
+        toast.error('Введите пароль SUPERADMIN для выдачи права удаления.');
+        setIsSavingAccess(false);
+        return;
+      }
+      try {
+        const verification = await verifyAdminPassword(featurePassword);
+        sensitiveGrantToken = verification.setupToken;
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Не удалось подтвердить пароль.');
+        setIsSavingAccess(false);
+        return;
+      }
+    }
     const saved = await runAction(
-      () => setAdminUserFeatureAccess(accessTarget.id, featureSelection),
+      () => setAdminUserFeatureAccess(accessTarget.id, featureSelection, sensitiveGrantToken),
       'Персональные доступы обновлены.',
     );
     setIsSavingAccess(false);
@@ -487,6 +528,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
                 onAction={runAction}
                 onDelete={setDeleteTarget}
                 onAccess={openFeatureAccess}
+                permissions={permissions}
               />
             </>
           ) : view === 'files' && selectedUser ? (
@@ -550,6 +592,10 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
               ['conversion', 'Конвертация', 'Серверная конвертация файлов'],
               ['subscriptions', 'Тарифы', 'Закрытый предпросмотр будущих тарифов'],
               ['test_today', 'Тест‑Сегодня', 'Экспериментальная копия страницы «Сегодня»'],
+              ['admin_ban_users', 'Блокировка пользователей', 'Блокировка и разблокировка учетных записей'],
+              ['admin_manage_quotas', 'Настройка лимитов', 'Изменение хранилища и максимального размера файла'],
+              ['admin_delete_users', 'Удаление пользователей', 'Безвозвратное удаление после подтверждения персональным кодом'],
+              ['admin_manage_roles', 'Смена ролей', 'Назначение ролей USER и ADMIN'],
             ] as const).map(([key, title, description]) => (
               <label
                 key={key}
@@ -559,6 +605,7 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
                   type="checkbox"
                   className="mt-1 h-4 w-4 accent-blue-500"
                   checked={featureSelection.includes(key)}
+                  disabled={key.startsWith('admin_') && accessTarget?.role !== 'admin'}
                   onChange={(event) =>
                     setFeatureSelection((current) =>
                       event.target.checked
@@ -574,6 +621,22 @@ function AdminPanel({ actorRole }: { actorRole: Extract<UserRole, 'admin' | 'sup
               </label>
             ))}
           </div>
+          {accessTarget?.role !== 'admin' && (
+            <p className="text-xs text-amber-300">
+              Управляющие права доступны только аккаунтам с ролью ADMIN.
+            </p>
+          )}
+          {featureSelection.includes('admin_delete_users') &&
+            !accessTarget?.featureAccess.includes('admin_delete_users') && (
+              <Input
+                label="Пароль SUPERADMIN"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Подтвердите выдачу опасного права"
+                value={featurePassword}
+                onChange={(event) => setFeaturePassword(event.target.value)}
+              />
+            )}
           <p className="text-xs text-gray-500">
             Изменения применятся после обновления страницы или следующего входа пользователя.
           </p>
@@ -1161,6 +1224,7 @@ function UsersTable({
   onAction,
   onDelete,
   onAccess,
+  permissions,
 }: {
   users: AdminUser[];
   isLoading: boolean;
@@ -1170,6 +1234,7 @@ function UsersTable({
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
   onDelete: (user: AdminUser) => void;
   onAccess: (user: AdminUser) => void;
+  permissions: AdminActionAccess;
 }) {
   if (isLoading)
     return <p className="py-10 text-center text-sm text-gray-400">Загрузка пользователей…</p>;
@@ -1199,6 +1264,7 @@ function UsersTable({
                 onAction={onAction}
                 onDelete={onDelete}
                 onAccess={onAccess}
+                permissions={permissions}
               />
             ))}
           </tbody>
@@ -1215,6 +1281,7 @@ function UsersTable({
             onAction={onAction}
             onDelete={onDelete}
             onAccess={onAccess}
+            permissions={permissions}
           />
         ))}
       </div>
@@ -1230,8 +1297,17 @@ function UserTableRow({
   onAction,
   onDelete,
   onAccess,
+  permissions,
 }: Parameters<typeof UserRow>[0]) {
   const protectedUser = user.role === 'superadmin';
+  const manageableTarget = !protectedUser && (actorRole === 'superadmin' || user.role === 'user');
+  const canManageRoles =
+    manageableTarget && (actorRole === 'superadmin' || permissions.admin_manage_roles);
+  const canManageQuotas =
+    manageableTarget && (actorRole === 'superadmin' || permissions.admin_manage_quotas);
+  const canBan = manageableTarget && (actorRole === 'superadmin' || permissions.admin_ban_users);
+  const canDelete =
+    manageableTarget && (actorRole === 'superadmin' || permissions.admin_delete_users);
   const changeRole = (role: string) => {
     if (role === 'user' || role === 'admin')
       void onAction(() => setAdminUserRole(user.id, role), 'Роль пользователя изменена.');
@@ -1255,7 +1331,7 @@ function UserTableRow({
       </td>
       <td className="px-4 py-4">
         <div className="flex items-center gap-2">
-          {actorRole === 'superadmin' && !protectedUser ? (
+          {canManageRoles ? (
             <Select
               value={user.role}
               onChange={(event) => changeRole(event.target.value)}
@@ -1297,7 +1373,7 @@ function UserTableRow({
               Доступы
             </Button>
           )}
-          {actorRole === 'superadmin' && !protectedUser && (
+          {canManageQuotas && (
             <QuotaEditor user={user} onAction={onAction} />
           )}
           <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
@@ -1306,8 +1382,7 @@ function UserTableRow({
           <Button size="sm" variant="ghost" icon={<FaFolderOpen />} onClick={() => onFiles(user)}>
             Материалы
           </Button>
-          {actorRole === 'superadmin' &&
-            !protectedUser &&
+          {canBan &&
             (user.status === 'banned' ? (
               <Button
                 size="sm"
@@ -1327,7 +1402,7 @@ function UserTableRow({
                 aria-label="Заблокировать пользователя"
               />
             ))}
-          {actorRole === 'superadmin' && !protectedUser && (
+          {canDelete && (
             <Button
               size="sm"
               variant="danger"
@@ -1350,6 +1425,7 @@ function UserRow({
   onAction,
   onDelete,
   onAccess,
+  permissions,
 }: {
   user: AdminUser;
   actorRole: 'admin' | 'superadmin';
@@ -1358,8 +1434,17 @@ function UserRow({
   onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
   onDelete: (user: AdminUser) => void;
   onAccess: (user: AdminUser) => void;
+  permissions: AdminActionAccess;
 }) {
   const protectedUser = user.role === 'superadmin';
+  const manageableTarget = !protectedUser && (actorRole === 'superadmin' || user.role === 'user');
+  const canManageRoles =
+    manageableTarget && (actorRole === 'superadmin' || permissions.admin_manage_roles);
+  const canManageQuotas =
+    manageableTarget && (actorRole === 'superadmin' || permissions.admin_manage_quotas);
+  const canBan = manageableTarget && (actorRole === 'superadmin' || permissions.admin_ban_users);
+  const canDelete =
+    manageableTarget && (actorRole === 'superadmin' || permissions.admin_delete_users);
   const changeRole = (role: string) => {
     if (role !== 'user' && role !== 'admin') return;
     void onAction(() => setAdminUserRole(user.id, role), 'Роль пользователя изменена.');
@@ -1424,7 +1509,7 @@ function UserRow({
 
       <div className="flex flex-col gap-3 border-t border-white/10 bg-white/[0.02] p-4 sm:p-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-h-11">
-          {actorRole === 'superadmin' && !protectedUser ? (
+          {canManageRoles ? (
             <div className="w-full sm:w-44">
               <p className="mb-1.5 text-xs font-medium text-gray-500">Роль доступа</p>
               <Select
@@ -1452,7 +1537,7 @@ function UserRow({
               Доступы
             </Button>
           )}
-          {actorRole === 'superadmin' && !protectedUser && (
+          {canManageQuotas && (
             <QuotaEditor user={user} onAction={onAction} />
           )}
           <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
@@ -1463,8 +1548,7 @@ function UserRow({
               Просмотреть материалы
             </Button>
           )}
-          {actorRole === 'superadmin' &&
-            !protectedUser &&
+          {canBan &&
             (user.status === 'banned' ? (
               <Button
                 size="sm"
@@ -1480,7 +1564,7 @@ function UserRow({
                 Заблокировать
               </Button>
             ))}
-          {actorRole === 'superadmin' && !protectedUser && (
+          {canDelete && (
             <Button size="sm" variant="danger" icon={<FaTrash />} onClick={() => onDelete(user)}>
               Удалить
             </Button>

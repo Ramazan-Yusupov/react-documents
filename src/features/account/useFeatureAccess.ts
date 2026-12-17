@@ -3,7 +3,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAccount } from './useAccount';
 import { useUserRole } from './useUserRole';
 
-export const FEATURE_KEYS = ['conversion', 'subscriptions', 'test_today'] as const;
+export const FEATURE_KEYS = [
+  'conversion',
+  'subscriptions',
+  'test_today',
+  'admin_ban_users',
+  'admin_manage_quotas',
+  'admin_delete_users',
+  'admin_manage_roles',
+] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 export type FeatureAccess = Record<FeatureKey, boolean>;
 
@@ -11,12 +19,20 @@ const EMPTY_ACCESS: FeatureAccess = {
   conversion: false,
   subscriptions: false,
   test_today: false,
+  admin_ban_users: false,
+  admin_manage_quotas: false,
+  admin_delete_users: false,
+  admin_manage_roles: false,
 };
 
 const ALL_ACCESS: FeatureAccess = {
   conversion: true,
   subscriptions: true,
   test_today: true,
+  admin_ban_users: true,
+  admin_manage_quotas: true,
+  admin_delete_users: true,
+  admin_manage_roles: true,
 };
 
 export function useFeatureAccess() {
