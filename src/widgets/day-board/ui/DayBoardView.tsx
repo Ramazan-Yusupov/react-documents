@@ -28,9 +28,15 @@ interface DayBoardViewProps {
   day: number;
   planDay: PlanDay;
   onAddWidget: (type: PlanWidgetType, scope: EditScope) => string | null;
+  experimentalTree?: boolean;
 }
 
-export function DayBoardView({ day, planDay, onAddWidget }: DayBoardViewProps) {
+export function DayBoardView({
+  day,
+  planDay,
+  onAddWidget,
+  experimentalTree = false,
+}: DayBoardViewProps) {
   const [searchActive, setSearchActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchParams] = useSearchParams();
@@ -155,6 +161,7 @@ export function DayBoardView({ day, planDay, onAddWidget }: DayBoardViewProps) {
                         group={group}
                         tasks={tasks}
                         highlightTarget={highlightTarget}
+                        experimentalTree={experimentalTree}
                       />
                     </SortableContentItem>
                   );

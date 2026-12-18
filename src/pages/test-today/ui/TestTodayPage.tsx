@@ -16,7 +16,7 @@ export function TestTodayPage() {
           <DaySummary day={day} />
         </section>
         <section className="flex min-w-0 flex-col xl:col-start-1 xl:row-span-2 xl:row-start-1 xl:min-h-0 xl:overflow-hidden">
-          <DayBoard day={day} />
+          <DayBoard day={day} experimentalTree />
         </section>
         <aside className="flex min-w-0 flex-col gap-4 sm:gap-6 xl:col-start-2 xl:row-start-2 xl:min-h-0 xl:overflow-hidden">
           <MonthStrip selected={day} onSelect={setDay} />

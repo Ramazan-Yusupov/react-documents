@@ -51,10 +51,15 @@ export async function listCloudBackups() {
   return (data as CloudBackupRow[]).map(fromRow);
 }
 
-export async function uploadCloudBackup(userId: string, blob: Blob, summary: BackupSummary) {
+export async function uploadCloudBackup(
+  userId: string,
+  blob: Blob,
+  summary: BackupSummary,
+  preferredFileName?: string,
+) {
   const client = requireSupabase();
   const timestamp = new Date().toISOString().replaceAll(':', '-');
-  const fileName = `documents-backup-${timestamp}.zip`;
+  const fileName = preferredFileName?.trim() || `documents-backup-${timestamp}.zip`;
   const storagePath = `${userId}/${crypto.randomUUID()}.zip`;
   const { error: uploadError } = await client.storage.from(BUCKET).upload(storagePath, blob, {
     contentType: 'application/zip',

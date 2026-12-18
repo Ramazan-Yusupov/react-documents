@@ -582,25 +582,35 @@ function AdminPanel({
         </section>
       </div>
 
-      <Modal
-        open={Boolean(accessTarget)}
-        onClose={closeFeatureAccess}
-        title="Персональные доступы"
-      >
+      <Modal open={Boolean(accessTarget)} onClose={closeFeatureAccess} title="Персональные доступы">
         <div className="grid gap-4">
           <p className="break-all text-sm text-gray-400">
             Пользователь: <span className="text-white">{accessTarget?.email}</span>
           </p>
           <div className="grid gap-2">
-            {([
-              ['conversion', 'Конвертация', 'Серверная конвертация файлов'],
-              ['subscriptions', 'Тарифы', 'Закрытый предпросмотр будущих тарифов'],
-              ['test_today', 'Тест‑Сегодня', 'Экспериментальная копия страницы «Сегодня»'],
-              ['admin_ban_users', 'Блокировка пользователей', 'Блокировка и разблокировка учетных записей'],
-              ['admin_manage_quotas', 'Настройка лимитов', 'Изменение хранилища и максимального размера файла'],
-              ['admin_delete_users', 'Удаление пользователей', 'Безвозвратное удаление после подтверждения персональным кодом'],
-              ['admin_manage_roles', 'Смена ролей', 'Назначение ролей USER и ADMIN'],
-            ] as const).map(([key, title, description]) => (
+            {(
+              [
+                ['conversion', 'Конвертация', 'Серверная конвертация файлов'],
+                ['subscriptions', 'Тарифы', 'Закрытый предпросмотр будущих тарифов'],
+                ['test_today', 'Тест‑Сегодня', 'Экспериментальная копия страницы «Сегодня»'],
+                [
+                  'admin_ban_users',
+                  'Блокировка пользователей',
+                  'Блокировка и разблокировка учетных записей',
+                ],
+                [
+                  'admin_manage_quotas',
+                  'Настройка лимитов',
+                  'Изменение хранилища и максимального размера файла',
+                ],
+                [
+                  'admin_delete_users',
+                  'Удаление пользователей',
+                  'Безвозвратное удаление после подтверждения персональным кодом',
+                ],
+                ['admin_manage_roles', 'Смена ролей', 'Назначение ролей USER и ADMIN'],
+              ] as const
+            ).map(([key, title, description]) => (
               <label
                 key={key}
                 className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-black/20 p-3 hover:border-blue-500/40"
@@ -1373,18 +1383,11 @@ function UserTableRow({
       <td className="px-4 py-4">
         <div className="flex justify-end gap-2">
           {actorRole === 'superadmin' && !protectedUser && (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<FaKey />}
-              onClick={() => onAccess(user)}
-            >
+            <Button size="sm" variant="ghost" icon={<FaKey />} onClick={() => onAccess(user)}>
               Доступы
             </Button>
           )}
-          {canManageQuotas && (
-            <QuotaEditor user={user} onAction={onAction} />
-          )}
+          {canManageQuotas && <QuotaEditor user={user} onAction={onAction} />}
           <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
             Журнал
           </Button>
@@ -1548,9 +1551,7 @@ function UserRow({
               Доступы
             </Button>
           )}
-          {canManageQuotas && (
-            <QuotaEditor user={user} onAction={onAction} />
-          )}
+          {canManageQuotas && <QuotaEditor user={user} onAction={onAction} />}
           <Button size="sm" variant="ghost" icon={<FaBookOpen />} onClick={() => onLog(user)}>
             Открыть журнал
           </Button>

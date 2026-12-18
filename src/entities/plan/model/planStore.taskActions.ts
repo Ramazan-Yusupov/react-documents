@@ -14,6 +14,7 @@ import {
   createTask,
   getDay,
   getEndOfCurrentYearPlanDay,
+  getTaskSeriesId,
   getTodayPlanDay,
   updateAllDays,
   updateOneDay,
@@ -156,12 +157,10 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
       const selectedTask = selectedDay?.tasks.find((task) => task.id === taskId);
       if (!selectedTask) return;
 
-      const originId = selectedTask.originId ?? selectedTask.id;
+      const originId = getTaskSeriesId(selectedTask);
 
       const updater = (currentDay: PlanDay): PlanDay => {
-        const existingTask = currentDay.tasks.find(
-          (task) => (task.originId ?? task.id) === originId,
-        );
+        const existingTask = currentDay.tasks.find((task) => getTaskSeriesId(task) === originId);
 
         if (!existingTask) {
           const newTask = {
@@ -207,14 +206,18 @@ export function createPlanTaskActions(set: PlanSetState, get: PlanGetState) {
       const selectedTask = selectedDay?.tasks.find((task) => task.id === taskId);
       if (!selectedTask) return;
 
-      const originId = selectedTask.originId ?? selectedTask.id;
+      const originId = getTaskSeriesId(selectedTask);
       const updater = (currentDay: PlanDay): PlanDay => ({
         ...currentDay,
-        tasks: currentDay.tasks.filter((task) => (task.originId ?? task.id) !== originId),
+        tasks: currentDay.tasks.filter((task) => getTaskSeriesId(task) !== originId),
         contentOrder:
           selectedTask.groupId === null
             ? (currentDay.contentOrder ?? []).filter(
-                (item) => item.type !== 'task' || item.id !== taskId,
+                (item) =>
+                  item.type !== 'task' ||
+                  !currentDay.tasks.some(
+                    (task) => task.id === item.id && getTaskSeriesId(task) === originId,
+                  ),
               )
             : currentDay.contentOrder,
       });

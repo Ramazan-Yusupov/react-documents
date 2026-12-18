@@ -58,6 +58,17 @@ export function getWidgetSeriesId(widget: PlanWidget): string {
   return widget.seriesId ?? widget.id;
 }
 
+/**
+ * Возвращает общий идентификатор экземпляров карточки.
+ *
+ * В ранних версиях originId мог отсутствовать или ошибочно сохраняться вместе
+ * с суффиксом конкретного дня. Удаление суффикса сохраняет совместимость со
+ * старыми карточками и не связывает между собой карточки только по названию.
+ */
+export function getTaskSeriesId(task: Pick<PlanTask, 'id' | 'originId'>): string {
+  return (task.originId ?? task.id).replace(/-day-\d+$/, '');
+}
+
 /** Переносит содержимое старых Accordion-виджетов в заметки дня. */
 function migrateLegacyWidgetData(data: unknown): unknown {
   if (!isRecord(data)) return data;
@@ -372,7 +383,7 @@ function emptyDay(day: number): PlanDay {
 function cloneDay(source: PlanDay, day: number): PlanDay {
   const taskIds = new Map<string, string>();
   const tasks = source.tasks.map((task) => {
-    const originId = task.originId ?? task.id;
+    const originId = getTaskSeriesId(task);
     const id = `${originId}-day-${day}`;
     taskIds.set(task.id, id);
     return { ...task, id, originId };

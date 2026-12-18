@@ -1,5 +1,5 @@
 export { snapshot, restore, validateBackup } from './model';
-export type { BackupRestoreMode, BackupSummary, InspectedBackup } from './archive';
+export type { BackupRestoreMode, BackupSelection, BackupSummary, InspectedBackup } from './archive';
 export {
   deleteCloudBackup,
   downloadCloudBackup,
@@ -13,6 +13,13 @@ export async function createFullBackup(
 ) {
   const module = await import('./archive');
   return module.createFullBackup(...args);
+}
+
+export async function createPeriodBackup(
+  ...args: Parameters<typeof import('./archive').createPeriodBackup>
+) {
+  const module = await import('./archive');
+  return module.createPeriodBackup(...args);
 }
 
 export async function inspectFullBackup(

@@ -27,8 +27,20 @@ interface ArchiveManifest {
   format: 'documents-backup';
   version: 1;
   exportedAt: string;
+  scope?: {
+    kind: 'full' | 'period';
+    fromDay?: number;
+    toDay?: number;
+    label?: string;
+  };
   backup: ReturnType<typeof snapshot>;
   files: ArchiveFile[];
+}
+
+export interface BackupSelection {
+  fromDay: number;
+  toDay: number;
+  label: string;
 }
 
 export interface BackupSummary {
@@ -44,6 +56,7 @@ export interface InspectedBackup {
   source: File;
   manifest: ArchiveManifest;
   summary: BackupSummary;
+  isPeriod: boolean;
 }
 
 export type BackupRestoreMode = 'replace' | 'merge';
@@ -224,8 +237,66 @@ function isManifest(value: unknown): value is ArchiveManifest {
 }
 
 export async function createFullBackup(onProgress?: (completed: number, total: number) => void) {
-  const backup = snapshot();
-  const sourceFiles = collectFiles(allStoredDays(backup));
+  return createBackup(undefined, onProgress);
+}
+
+export async function createPeriodBackup(
+  selection: BackupSelection,
+  onProgress?: (completed: number, total: number) => void,
+) {
+  if (
+    !Number.isSafeInteger(selection.fromDay) ||
+    !Number.isSafeInteger(selection.toDay) ||
+    selection.fromDay < 1 ||
+    selection.toDay < selection.fromDay
+  ) {
+    throw new Error('Некорректный период резервной копии.');
+  }
+  return createBackup(selection, onProgress);
+}
+
+function selectBackupPeriod(
+  source: ReturnType<typeof snapshot>,
+  selection: BackupSelection,
+): ReturnType<typeof snapshot> {
+  const days = effectiveDays(source).filter(
+    (day) => day.day >= selection.fromDay && day.day <= selection.toDay,
+  );
+  if (!days.length) throw new Error('В выбранном периоде нет доступных дней.');
+
+  const taskIds = new Set(days.flatMap((day) => day.tasks.map((task) => task.id)));
+  return {
+    ...source,
+    plan: {
+      ...source.plan,
+      template: { ...source.plan.template, days },
+      dayOverrides: {},
+    },
+    progress: {
+      ...source.progress,
+      completed: Object.fromEntries(
+        Object.entries(source.progress.completed).filter(([id]) => taskIds.has(id)),
+      ),
+      quantities: Object.fromEntries(
+        Object.entries(source.progress.quantities ?? {}).filter(([id]) => taskIds.has(id)),
+      ),
+      microBreaks: Object.fromEntries(
+        Object.entries(source.progress.microBreaks).filter(([day]) => {
+          const value = Number(day);
+          return value >= selection.fromDay && value <= selection.toDay;
+        }),
+      ),
+    },
+  };
+}
+
+async function createBackup(
+  selection?: BackupSelection,
+  onProgress?: (completed: number, total: number) => void,
+) {
+  const source = snapshot();
+  const backup = selection ? selectBackupPeriod(source, selection) : source;
+  const sourceFiles = collectFiles(selection ? effectiveDays(backup) : allStoredDays(backup));
   const writer = new ZipWriter(new BlobWriter('application/zip'));
   const files: ArchiveFile[] = [];
 
@@ -252,6 +323,14 @@ export async function createFullBackup(onProgress?: (completed: number, total: n
       format: 'documents-backup',
       version: 1,
       exportedAt: new Date().toISOString(),
+      scope: selection
+        ? {
+            kind: 'period',
+            fromDay: selection.fromDay,
+            toDay: selection.toDay,
+            label: selection.label,
+          }
+        : { kind: 'full' },
       backup,
       files,
     };
@@ -291,7 +370,12 @@ export async function inspectFullBackup(source: File): Promise<InspectedBackup> 
       }
     }
 
-    return { source, manifest: parsed, summary: summarize(parsed.backup, parsed.files) };
+    return {
+      source,
+      manifest: parsed,
+      summary: summarize(parsed.backup, parsed.files),
+      isPeriod: parsed.scope?.kind === 'period',
+    };
   } finally {
     await reader.close();
   }
@@ -303,18 +387,13 @@ export async function restoreFullBackup(
   mode: BackupRestoreMode = 'replace',
 ) {
   const fileIdMap = new Map<string, string>();
-  const existingChecksums = new Map<string, string>();
-  const existingFileIds = new Set<string>();
   if (mode === 'merge') {
-    for (const file of collectFiles(allStoredDays(snapshot()))) {
-      existingFileIds.add(file.id);
-      if (file.checksum) existingChecksums.set(file.checksum, file.id);
-    }
     for (const file of inspected.manifest.files) {
-      const existingId = existingChecksums.get(file.checksum);
-      const nextId = existingId ?? crypto.randomUUID();
-      fileIdMap.set(file.id, nextId);
-      existingChecksums.set(file.checksum, nextId);
+      // Метаданные с тем же checksum могут оставаться в плане после удаления
+      // физического файла. Поэтому при объединении нельзя переиспользовать их
+      // ID: восстановленный оригинал всегда получает собственный ID и заново
+      // сохраняется локально, а затем синхронизируется с облаком.
+      fileIdMap.set(file.id, crypto.randomUUID());
     }
   } else {
     for (const file of inspected.manifest.files) fileIdMap.set(file.id, file.id);
@@ -335,7 +414,7 @@ export async function restoreFullBackup(
         throw new Error(`Файл «${file.name}» повреждён.`);
       }
       const targetId = fileIdMap.get(file.id)!;
-      if (!existingFileIds.has(targetId) && !savedFileIds.has(targetId)) {
+      if (!savedFileIds.has(targetId)) {
         await saveMaterialBlob(targetId, blob);
         savedFileIds.add(targetId);
       }

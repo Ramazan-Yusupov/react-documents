@@ -9,6 +9,8 @@ export interface CalendarCell {
   status?: CalendarStatus;
   hint?: string;
   disabled?: boolean;
+  /** Небольшой дополнительный маркер содержимого дня. */
+  marker?: 'files';
 }
 
 interface CalendarProps {
@@ -68,7 +70,7 @@ export function Calendar({
           title={cell.hint}
           onClick={() => onSelect?.(cell.value)}
           className={cn(
-            'flex-center rounded-lg border outline-none transition-colors',
+            'flex-center relative rounded-lg border outline-none transition-colors',
             compact ? 'h-9 text-[11px]' : 'aspect-square text-xs',
             'hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:opacity-40',
             statusStyles[cell.status ?? 'future'],
@@ -77,6 +79,12 @@ export function Calendar({
           )}
         >
           {cell.label ?? cell.value}
+          {cell.marker === 'files' && (
+            <span
+              aria-hidden="true"
+              className="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-violet-400 shadow-[0_0_5px_rgba(167,139,250,0.8)]"
+            />
+          )}
         </button>
       ))}
     </div>

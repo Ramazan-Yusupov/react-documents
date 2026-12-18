@@ -74,6 +74,7 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
       if (!planDay) continue;
       const date = addDays(origin, dayNumber - 1);
       const { done, total } = requiredProgress(planDay, snapshot);
+      const hasFiles = planDay.tasks.some((task) => (task.files?.length ?? 0) > 0);
       let status: CalendarCell['status'] = 'future';
       if (isDayComplete(planDay, snapshot)) status = 'done';
       else if (done > 0) status = 'partial';
@@ -83,6 +84,7 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
         value: dayNumber,
         label: Number(date.slice(8, 10)),
         status,
+        marker: hasFiles ? 'files' : undefined,
         hint: new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' }).format(parseISODate(date)),
       });
     }
@@ -158,6 +160,10 @@ export function MonthStrip({ selected, onSelect }: MonthStripProps) {
         <span className="flex items-center gap-1">
           <span className="size-1.5 rounded-full bg-gray-500" />
           Без активности
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="size-1.5 rounded-full bg-violet-400" />
+          Есть файлы
         </span>
       </div>
     </Card>

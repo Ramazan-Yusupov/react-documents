@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import {
   createFullBackup,
+  createPeriodBackup,
   deleteCloudBackup,
   downloadCloudBackup,
   inspectFullBackup,
@@ -14,6 +15,7 @@ import {
   type CloudBackup,
   type InspectedBackup,
   type BackupRestoreMode,
+  type BackupSelection,
 } from '@/features/backup';
 import { useAccount, useUserRole } from '@/features/account';
 import {
@@ -26,7 +28,25 @@ import { useProgressStore } from '@/entities/progress';
 import { usePlanStore } from '@/entities/plan';
 import { syncPlanMaterialFiles } from '@/features/material-files';
 import { supabase } from '@/shared/config/supabase';
+import { addDays, diffDays, parseISODate, toISODate, todayISO } from '@/shared/lib/date';
 import { Button, Card, Input, Modal, Select, Typography, toast } from '@/shared/ui';
+
+const MONTHS = [
+  'Январь',
+  'Февраль',
+  'Март',
+  'Апрель',
+  'Май',
+  'Июнь',
+  'Июль',
+  'Август',
+  'Сентябрь',
+  'Октябрь',
+  'Ноябрь',
+  'Декабрь',
+] as const;
+
+type BackupScope = 'day' | 'month' | 'full';
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -51,6 +71,9 @@ function formatBytes(bytes: number) {
 export function SettingsPage() {
   const account = useAccount();
   const access = useUserRole();
+  const calendarStartDate =
+    usePlanStore((state) => state.calendarStartDate) ?? `${todayISO().slice(0, 4)}-01-01`;
+  const totalDays = usePlanStore((state) => state.template.days.length);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
@@ -68,6 +91,9 @@ export function SettingsPage() {
   const [adminSetupToken, setAdminSetupToken] = useState('');
   const [adminCode, setAdminCode] = useState('');
   const [adminCodeConfirm, setAdminCodeConfirm] = useState('');
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [backupScope, setBackupScope] = useState<BackupScope>('month');
+  const [backupDate, setBackupDate] = useState(() => todayISO());
   const [adminNotificationsEnabled, setAdminNotificationsEnabled] = useState(
     () =>
       typeof Notification !== 'undefined' &&
@@ -76,6 +102,14 @@ export function SettingsPage() {
   );
 
   const isAdministrator = access.role === 'admin' || access.role === 'superadmin';
+  const calendarEndDate = addDays(calendarStartDate, Math.max(0, totalDays - 1));
+  const safeBackupDate = clampDate(backupDate, calendarStartDate, calendarEndDate);
+  const backupDescriptor = getBackupDescriptor(
+    backupScope,
+    safeBackupDate,
+    calendarStartDate,
+    calendarEndDate,
+  );
 
   function closeAdminCode() {
     setAdminCodeOpen(false);
@@ -191,21 +225,32 @@ export function SettingsPage() {
     toast.success('JSON-копия создана. Прикреплённые файлы в неё не входят.');
   }
 
+  async function createSelectedBackup() {
+    const selection = backupDescriptor.selection;
+    return selection
+      ? createPeriodBackup(selection, (completed, total) =>
+          setProgress(`Добавление файлов: ${completed} из ${total}`),
+        )
+      : createFullBackup((completed, total) =>
+          setProgress(`Добавление файлов: ${completed} из ${total}`),
+        );
+  }
+
   async function handleFullExport() {
     setBusy(true);
     setProgress('Подготовка архива…');
     try {
-      const { blob, summary } = await createFullBackup((completed, total) =>
-        setProgress(`Добавление файлов: ${completed} из ${total}`),
-      );
-      download(blob, `documents-full-backup-${new Date().toISOString().slice(0, 10)}.zip`);
+      const { blob, summary } = await createSelectedBackup();
+      download(blob, backupDescriptor.fileName);
       void recordBackupEvent('export', {
         format: 'zip',
+        scope: backupScope,
+        period: backupDescriptor.label,
         files: summary.files,
         file_bytes: summary.fileBytes,
         materials: summary.materials,
       });
-      toast.success(`Полная копия создана: ${summary.files} файлов.`);
+      toast.success(`Архив создан: ${summary.files} файлов.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось создать полную копию.');
     } finally {
@@ -219,14 +264,14 @@ export function SettingsPage() {
     setBusy(true);
     setProgress('Подготовка облачной копии…');
     try {
-      const { blob, summary } = await createFullBackup((completed, total) =>
-        setProgress(`Добавление файлов: ${completed} из ${total}`),
-      );
-      const backup = await uploadCloudBackup(account.id, blob, summary);
+      const { blob, summary } = await createSelectedBackup();
+      const backup = await uploadCloudBackup(account.id, blob, summary, backupDescriptor.fileName);
       setCloudBackups((current) => [backup, ...current]);
       void recordBackupEvent('export', {
         destination: 'cloud',
         format: 'zip',
+        scope: backupScope,
+        period: backupDescriptor.label,
         files: summary.files,
         file_bytes: summary.fileBytes,
         archive_bytes: blob.size,
@@ -245,7 +290,9 @@ export function SettingsPage() {
     setBusy(true);
     setProgress('Загрузка облачной копии…');
     try {
-      setInspected(await inspectFullBackup(await downloadCloudBackup(backup)));
+      const result = await inspectFullBackup(await downloadCloudBackup(backup));
+      setInspected(result);
+      setImportMode(result.isPeriod ? 'merge' : 'replace');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось открыть облачную копию.');
     } finally {
@@ -290,7 +337,9 @@ export function SettingsPage() {
         if (!validateBackup(parsed)) throw new Error('Некорректная JSON-копия.');
         setLegacyBackup(parsed);
       } else {
-        setInspected(await inspectFullBackup(file));
+        const result = await inspectFullBackup(file);
+        setInspected(result);
+        setImportMode(result.isPeriod ? 'merge' : 'replace');
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось прочитать файл.');
@@ -398,29 +447,10 @@ export function SettingsPage() {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Card title="Резервная копия" classNameMain="order-1">
           <Typography align="start" tone="muted" className="text-sm">
-            Полная ZIP-копия содержит карточки, материалы, заметки, настройки и прикреплённые файлы
-            с проверкой целостности.
+            Сохраняйте один день, месяц или весь план в ZIP-архив с проверкой целостности файлов.
           </Typography>
-          <Button
-            variant="primary"
-            fullWidth
-            disabled={busy}
-            onClick={() => void handleFullExport()}
-          >
-            Создать полную ZIP-копию
-          </Button>
-          {account && (
-            <Button
-              variant="secondary"
-              fullWidth
-              disabled={busy || cloudBackups.length >= 10}
-              onClick={() => void handleCloudExport()}
-            >
-              Сохранить ZIP в облако
-            </Button>
-          )}
-          <Button variant="secondary" fullWidth disabled={busy} onClick={handleJsonExport}>
-            Экспортировать только данные JSON
+          <Button variant="primary" fullWidth disabled={busy} onClick={() => setBackupOpen(true)}>
+            Открыть резервные копии
           </Button>
           <input
             ref={fileInputRef}
@@ -429,17 +459,13 @@ export function SettingsPage() {
             className="hidden"
             onChange={(event) => void handleImport(event.target.files?.[0])}
           />
-          <Button fullWidth disabled={busy} onClick={() => fileInputRef.current?.click()}>
-            Импортировать резервную копию
-          </Button>
           {progress && (
             <Typography align="start" tone="muted" className="text-xs">
               {progress}
             </Typography>
           )}
           <Typography align="start" tone="muted" className="text-xs">
-            Перед восстановлением архив будет проверен. Текущие данные заменяются только после
-            подтверждения.
+            Архивация не удаляет материалы. Очистка периода будет отдельным защищённым действием.
           </Typography>
         </Card>
 
@@ -577,6 +603,94 @@ export function SettingsPage() {
       </div>
 
       <Modal
+        open={backupOpen}
+        onClose={() => {
+          if (!busy) setBackupOpen(false);
+        }}
+        title="Резервные копии"
+        size="lg"
+        closeOnBackdrop={!busy}
+      >
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <section className="grid content-start gap-3">
+            <div>
+              <p className="font-semibold text-white">Действия</p>
+              <p className="mt-1 text-xs text-slate-400">
+                В ZIP войдут данные и все прикреплённые файлы выбранного периода.
+              </p>
+            </div>
+            <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3">
+              <p className="text-xs text-blue-200">Будет создан</p>
+              <p className="mt-1 break-all font-semibold text-white">{backupDescriptor.fileName}</p>
+              <p className="mt-1 text-xs text-slate-400">{backupDescriptor.label}</p>
+            </div>
+            <Button
+              variant="primary"
+              fullWidth
+              disabled={busy}
+              onClick={() => void handleFullExport()}
+            >
+              Скачать ZIP на устройство
+            </Button>
+            {account && (
+              <Button
+                variant="secondary"
+                fullWidth
+                disabled={busy || cloudBackups.length >= 10}
+                onClick={() => void handleCloudExport()}
+              >
+                Сохранить ZIP в облако
+              </Button>
+            )}
+            <Button variant="secondary" fullWidth disabled={busy} onClick={handleJsonExport}>
+              Экспортировать все данные JSON
+            </Button>
+            <Button fullWidth disabled={busy} onClick={() => fileInputRef.current?.click()}>
+              Импортировать резервную копию
+            </Button>
+            {progress && <p className="text-xs text-slate-400">{progress}</p>}
+            <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+              Архив сначала создаётся и проверяется. Данные из плана на этом этапе не удаляются.
+            </p>
+          </section>
+
+          <section className="grid content-start gap-3 rounded-xl border border-white/10 bg-black/20 p-3">
+            <div>
+              <p className="font-semibold text-white">Выбор периода</p>
+              <p className="mt-1 text-xs text-slate-400">
+                Календарь ограничен датами текущего плана.
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ['day', 'Один день'],
+                  ['month', 'Весь месяц'],
+                  ['full', 'Весь план'],
+                ] as const
+              ).map(([scope, label]) => (
+                <Button
+                  key={scope}
+                  size="sm"
+                  variant={backupScope === scope ? 'primary' : 'ghost'}
+                  onClick={() => setBackupScope(scope)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <BackupCalendar
+              selected={safeBackupDate}
+              min={calendarStartDate}
+              max={calendarEndDate}
+              disabled={backupScope === 'full'}
+              onChange={setBackupDate}
+            />
+          </section>
+        </div>
+      </Modal>
+
+      <Modal
         open={Boolean(inspected || legacyBackup)}
         onClose={closeImport}
         title="Подтверждение восстановления"
@@ -585,6 +699,12 @@ export function SettingsPage() {
         <div className="grid gap-4">
           {inspected ? (
             <>
+              {inspected.isPeriod && (
+                <p className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3 text-sm text-blue-100">
+                  Это архив выбранного периода. Для него безопасное объединение выбрано по
+                  умолчанию.
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
                 <Summary label="Дней" value={inspected.summary.days} />
                 <Summary label="Карточек" value={inspected.summary.cards} />
@@ -786,6 +906,148 @@ function Summary({ label, value }: { label: string; value: string | number }) {
       <p className="mt-1 font-semibold text-white">{value}</p>
     </div>
   );
+}
+
+function BackupCalendar({
+  selected,
+  min,
+  max,
+  disabled,
+  onChange,
+}: {
+  selected: string;
+  min: string;
+  max: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [visibleMonth, setVisibleMonth] = useState(selected.slice(0, 7));
+
+  const [year, month] = visibleMonth.split('-').map(Number);
+  const first = new Date(year ?? 1970, (month ?? 1) - 1, 1, 12);
+  const offset = (first.getDay() + 6) % 7;
+  const days = new Date(year ?? 1970, month ?? 1, 0, 12).getDate();
+  const minMonth = min.slice(0, 7);
+  const maxMonth = max.slice(0, 7);
+
+  function moveMonth(delta: number) {
+    const next = new Date(first);
+    next.setMonth(next.getMonth() + delta);
+    const isoMonth = toISODate(next).slice(0, 7);
+    if (isoMonth < minMonth || isoMonth > maxMonth) return;
+    setVisibleMonth(isoMonth);
+  }
+
+  return (
+    <div className={disabled ? 'pointer-events-none opacity-40' : ''}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          className="rounded-lg px-3 py-1 text-slate-300 hover:bg-white/10 disabled:opacity-30"
+          disabled={visibleMonth <= minMonth}
+          onClick={() => moveMonth(-1)}
+          aria-label="Предыдущий месяц"
+        >
+          ←
+        </button>
+        <p className="font-semibold text-white">
+          {MONTHS[(month ?? 1) - 1]} {year} г.
+        </p>
+        <button
+          type="button"
+          className="rounded-lg px-3 py-1 text-slate-300 hover:bg-white/10 disabled:opacity-30"
+          disabled={visibleMonth >= maxMonth}
+          onClick={() => moveMonth(1)}
+          aria-label="Следующий месяц"
+        >
+          →
+        </button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-slate-500">
+        {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((day) => (
+          <span key={day} className="py-1">
+            {day}
+          </span>
+        ))}
+        {Array.from({ length: offset }, (_, index) => (
+          <span key={`empty-${index}`} />
+        ))}
+        {Array.from({ length: days }, (_, index) => {
+          const value = `${visibleMonth}-${String(index + 1).padStart(2, '0')}`;
+          const available = value >= min && value <= max;
+          return (
+            <button
+              key={value}
+              type="button"
+              disabled={!available}
+              onClick={() => onChange(value)}
+              className={`min-h-9 rounded-lg border transition-colors ${
+                value === selected
+                  ? 'border-blue-500 bg-blue-500/20 text-white'
+                  : available
+                    ? 'border-white/10 text-slate-300 hover:border-blue-500/60 hover:bg-blue-500/10'
+                    : 'border-transparent text-slate-700'
+              }`}
+            >
+              {index + 1}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function clampDate(value: string, min: string, max: string) {
+  if (value < min) return min;
+  if (value > max) return max;
+  return value;
+}
+
+function getBackupDescriptor(
+  scope: BackupScope,
+  selected: string,
+  calendarStart: string,
+  calendarEnd: string,
+): { fileName: string; label: string; selection?: BackupSelection } {
+  const date = parseISODate(selected);
+  const year = date.getFullYear();
+  const monthIndex = date.getMonth();
+
+  if (scope === 'full') {
+    return {
+      fileName: `Документы-полная-копия-${todayISO()}.zip`,
+      label: 'Весь план',
+    };
+  }
+
+  if (scope === 'day') {
+    const day = diffDays(calendarStart, selected) + 1;
+    const label = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' }).format(date);
+    return {
+      fileName: `${String(date.getDate()).padStart(2, '0')}-${String(monthIndex + 1).padStart(2, '0')}-${year}.zip`,
+      label,
+      selection: { fromDay: day, toDay: day, label },
+    };
+  }
+
+  const monthStart = clampDate(
+    `${year}-${String(monthIndex + 1).padStart(2, '0')}-01`,
+    calendarStart,
+    calendarEnd,
+  );
+  const lastDate = new Date(year, monthIndex + 1, 0, 12);
+  const monthEnd = clampDate(toISODate(lastDate), calendarStart, calendarEnd);
+  const label = `${MONTHS[monthIndex]} ${year}`;
+  return {
+    fileName: `${MONTHS[monthIndex]}-${year}.zip`,
+    label,
+    selection: {
+      fromDay: diffDays(calendarStart, monthStart) + 1,
+      toDay: diffDays(calendarStart, monthEnd) + 1,
+      label,
+    },
+  };
 }
 
 function formatDate(value: string) {

@@ -1,13 +1,65 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createInitialPlan, normalizePlanData, usePlanStore } from './planStore';
+import { getTaskSeriesId } from './planStore.helpers';
 import { diffDays, todayISO } from '@/shared/lib';
 
 afterEach(() => {
   usePlanStore.getState().reset();
+  usePlanStore.setState({ calendarStartDate: undefined });
 });
 
 describe('модель пользовательского плана', () => {
+  it('распознаёт серию старой карточки по идентификатору дня', () => {
+    expect(getTaskSeriesId({ id: 'legacy-card-day-14' })).toBe('legacy-card');
+    expect(getTaskSeriesId({ id: 'copy', originId: 'legacy-card-day-14' })).toBe('legacy-card');
+  });
+
+  it('удаляет во всех будущих днях экземпляры старой карточки без корректного originId', () => {
+    const today = todayISO();
+    const yearStart = `${today.slice(0, 4)}-01-01`;
+    const currentDay = diffDays(yearStart, today) + 1;
+
+    usePlanStore.getState().ensureCalendar(today);
+    usePlanStore.setState((state) => ({
+      template: {
+        ...state.template,
+        days: state.template.days.map((day) =>
+          day.day === currentDay || day.day === currentDay + 1
+            ? {
+                ...day,
+                tasks: [
+                  {
+                    id: `legacy-card-day-${day.day}`,
+                    originId: `legacy-card-day-${day.day}`,
+                    title: 'Старая карточка',
+                    durationMin: 5,
+                    xp: 5,
+                    required: true,
+                    groupId: null,
+                    files: [],
+                  },
+                ],
+                contentOrder: [{ type: 'task' as const, id: `legacy-card-day-${day.day}` }],
+              }
+            : day,
+        ),
+      },
+    }));
+
+    usePlanStore.getState().deleteTask(currentDay, `legacy-card-day-${currentDay}`, 'all');
+
+    const state = usePlanStore.getState();
+    expect(state.template.days[currentDay - 1]?.tasks).toHaveLength(0);
+    expect(state.template.days[currentDay]?.tasks).toHaveLength(0);
+    expect(
+      state.template.days[currentDay - 1]?.contentOrder?.some((item) => item.type === 'task'),
+    ).toBe(false);
+    expect(
+      state.template.days[currentDay]?.contentOrder?.some((item) => item.type === 'task'),
+    ).toBe(false);
+  });
+
   it('создаёт начальный план на 30 дней', () => {
     const plan = createInitialPlan();
 
