@@ -5,6 +5,7 @@ export const PAGES = {
   ADMIN: '/admin',
   SUBSCRIPTIONS: '/subscriptions',
   SETTINGS: '/settings',
+  DOCUMENTATION: '/docs',
   PROFILE: '/profile',
   MATERIAL: (day: number, materialId: string) =>
     `/day/${day}/material/${encodeURIComponent(materialId)}`,

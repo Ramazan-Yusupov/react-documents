@@ -19,6 +19,7 @@ supabase/migrations/*
 !supabase/migrations/202612150001_subscription_foundation.sql
 !supabase/migrations/202612170001_user_feature_access.sql
 !supabase/migrations/202612170002_expand_user_feature_access.sql
+!supabase/migrations/202612190001_documentation_pages.sql
 
 public/test-files
 

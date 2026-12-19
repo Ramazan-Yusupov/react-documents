@@ -22,6 +22,9 @@ const AdminPage = lazy(() => import('@/pages/admin').then((m) => ({ default: m.A
 const SubscriptionsPage = lazy(() =>
   import('@/pages/subscriptions').then((m) => ({ default: m.SubscriptionsPage })),
 );
+const DocumentationPage = lazy(() =>
+  import('@/pages/documentation').then((m) => ({ default: m.DocumentationPage })),
+);
 
 function FeatureRoute({ feature, children }: { feature: FeatureKey; children: ReactNode }) {
   const role = useUserRole();
@@ -45,6 +48,7 @@ export function AppRouter() {
         <Route path={PAGES.TODAY} element={<TodayPage />} />
         <Route path={PAGES.SETTINGS} element={<SettingsPage />} />
         <Route path={PAGES.PROFILE} element={<ProfilePage />} />
+        <Route path={PAGES.DOCUMENTATION} element={<DocumentationPage />} />
         <Route
           path={PAGES.TEST_TODAY}
           element={

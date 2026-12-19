@@ -16,6 +16,7 @@ import {
   FaGear,
   FaListCheck,
   FaFlask,
+  FaBookOpen,
   FaUserShield,
 } from 'react-icons/fa6';
 import { NavLink } from 'react-router-dom';
@@ -28,6 +29,7 @@ interface NavItem {
 
 const PUBLIC_ITEMS: NavItem[] = [
   { to: PAGES.TODAY, label: 'Сегодня', icon: <FaListCheck /> },
+  { to: PAGES.DOCUMENTATION, label: 'Документация', icon: <FaBookOpen /> },
   { to: PAGES.SETTINGS, label: 'Настройки', icon: <FaGear /> },
 ];
 
@@ -72,6 +74,7 @@ export function Navigation() {
       : []),
     ...(canConvert ? [CONVERSION_ITEM] : []),
     PUBLIC_ITEMS[1]!,
+    PUBLIC_ITEMS[2]!,
     ...(canViewSubscriptions
       ? [{ to: PAGES.SUBSCRIPTIONS, label: 'Тарифы', icon: <FaCreditCard /> }]
       : []),
