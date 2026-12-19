@@ -3,9 +3,11 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { FaPlus, FaXmark } from 'react-icons/fa6';
 import {
   planWidgetTitles,
+  getTodayPlanDay,
   type EditScope,
   type PlanDay,
   type PlanWidgetType,
+  usePlanStore,
 } from '@/entities/plan';
 import { Button, IconButton, Select } from '@/shared/ui';
 import { GroupEditor, TaskEditor } from '@/features/edit-plan-items';
@@ -17,6 +19,7 @@ interface AddContentMenuProps {
 }
 
 export function AddContentMenu({ day, planDay, onAddWidget }: AddContentMenuProps) {
+  const isPastDay = usePlanStore((state) => day < getTodayPlanDay(state));
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState('Материал');
   const [widget, setWidget] = useState<PlanWidgetType>('day-notes');
@@ -98,9 +101,16 @@ export function AddContentMenu({ day, planDay, onAddWidget }: AddContentMenuProp
                 <fieldset className="grid gap-2">
                   <legend className="mb-2 text-sm text-gray-300">Где добавить виджет?</legend>
                   <Button onClick={() => addWidget('day')}>Только день {day}</Button>
-                  <Button variant="outline" onClick={() => addWidget('all')}>
-                    Сегодня и до конца года
-                  </Button>
+                  {!isPastDay && (
+                    <Button variant="outline" onClick={() => addWidget('all')}>
+                      Сегодня → конец года
+                    </Button>
+                  )}
+                  {isPastDay && (
+                    <p className="text-xs text-gray-500">
+                      Для прошедшего дня виджет добавляется только на выбранную дату.
+                    </p>
+                  )}
                 </fieldset>
               </>
             ) : (

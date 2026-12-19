@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import type { PlanWidget } from '@/entities/plan';
-import { planWidgetTitles, usePlanStore } from '@/entities/plan';
+import { getTodayPlanDay, planWidgetTitles, usePlanStore } from '@/entities/plan';
 
 import { Button, Card, IconButton, Modal, Typography } from '@/shared/ui';
 import { FaChevronDown, FaChevronUp, FaPen, FaTrash } from 'react-icons/fa6';
@@ -31,6 +31,7 @@ export function PlanWidgetItem({ day, widget, highlighted = false }: PlanWidgetI
 
   const deleteWidget = usePlanStore((state) => state.deleteWidget);
   const updateWidgetNotes = usePlanStore((state) => state.updateWidgetNotes);
+  const isPastDay = usePlanStore((state) => day < getTodayPlanDay(state));
 
   const title = planWidgetTitles[widget.type];
 
@@ -168,9 +169,17 @@ export function PlanWidgetItem({ day, widget, highlighted = false }: PlanWidgetI
             Удалить из этого дня
           </Button>
 
-          <Button fullWidth variant="dangerOutline" onClick={() => handleDelete('all')}>
-            Удалить из всех дней
-          </Button>
+          {!isPastDay && (
+            <Button fullWidth variant="dangerOutline" onClick={() => handleDelete('all')}>
+              Удалить: сегодня → конец года
+            </Button>
+          )}
+
+          {isPastDay && (
+            <p className="text-xs text-gray-500">
+              Массовое удаление недоступно для прошедшего дня.
+            </p>
+          )}
 
           <Button variant="ghost" fullWidth onClick={() => setIsDeleteOpen(false)}>
             Отмена

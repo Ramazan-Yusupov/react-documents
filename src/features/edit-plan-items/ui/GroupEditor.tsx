@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { usePlanStore } from '@/entities/plan';
+import { getTodayPlanDay, usePlanStore } from '@/entities/plan';
 import type { EditScope, PlanGroup } from '@/entities/plan';
 import { Button, IconButton, Input, Modal, toast } from '@/shared/ui';
 import { FaPen, FaPlus, FaTrash } from 'react-icons/fa6';
@@ -28,6 +28,7 @@ export function GroupEditor({
   const addGroup = usePlanStore((state) => state.addGroup);
   const updateGroup = usePlanStore((state) => state.updateGroup);
   const deleteGroup = usePlanStore((state) => state.deleteGroup);
+  const isPastDay = usePlanStore((state) => day < getTodayPlanDay(state));
 
   const [mode, setMode] = useState<EditorMode>(null);
   const [title, setTitle] = useState(group?.title ?? '');
@@ -159,14 +160,22 @@ export function GroupEditor({
               Только день {day}
             </Button>
 
-            <Button
-              variant="outline"
-              fullWidth
-              disabled={!title.trim()}
-              onClick={() => handleAdd('all')}
-            >
-              Сегодня и до конца года
-            </Button>
+            {!isPastDay && (
+              <Button
+                variant="outline"
+                fullWidth
+                disabled={!title.trim()}
+                onClick={() => handleAdd('all')}
+              >
+                Сегодня → конец года
+              </Button>
+            )}
+
+            {isPastDay && (
+              <p className="text-xs text-gray-500">
+                Для прошедшего дня доступно изменение только выбранной даты.
+              </p>
+            )}
 
             <Button variant="ghost" fullWidth onClick={close}>
               Отмена
@@ -221,14 +230,22 @@ export function GroupEditor({
             Только день {day}
           </Button>
 
-          <Button
-            variant="outline"
-            fullWidth
-            disabled={!title.trim()}
-            onClick={() => handleUpdate('all')}
-          >
-            Сегодня и до конца года
-          </Button>
+          {!isPastDay && (
+            <Button
+              variant="outline"
+              fullWidth
+              disabled={!title.trim()}
+              onClick={() => handleUpdate('all')}
+            >
+              Сегодня → конец года
+            </Button>
+          )}
+
+          {isPastDay && (
+            <p className="text-xs text-gray-500">
+              Для прошедшего дня доступно изменение только выбранной даты.
+            </p>
+          )}
 
           <Button variant="ghost" fullWidth onClick={close}>
             Отмена
@@ -246,9 +263,17 @@ export function GroupEditor({
             Только день {day}
           </Button>
 
-          <Button variant="dangerOutline" fullWidth onClick={() => handleDelete('all')}>
-            Сегодня и до конца года
-          </Button>
+          {!isPastDay && (
+            <Button variant="dangerOutline" fullWidth onClick={() => handleDelete('all')}>
+              Сегодня → конец года
+            </Button>
+          )}
+
+          {isPastDay && (
+            <p className="text-xs text-gray-500">
+              Массовое удаление недоступно для прошедшего дня.
+            </p>
+          )}
 
           <Button variant="ghost" fullWidth onClick={close}>
             Отмена

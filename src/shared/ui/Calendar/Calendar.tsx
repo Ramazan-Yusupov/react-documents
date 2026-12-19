@@ -10,7 +10,7 @@ export interface CalendarCell {
   hint?: string;
   disabled?: boolean;
   /** Небольшой дополнительный маркер содержимого дня. */
-  marker?: 'files';
+  marker?: 'content' | 'files';
 }
 
 interface CalendarProps {
@@ -67,6 +67,7 @@ export function Calendar({
           disabled={cell.disabled}
           aria-label={`День ${cell.value}`}
           aria-pressed={selected === cell.value}
+          data-marker={cell.marker}
           title={cell.hint}
           onClick={() => onSelect?.(cell.value)}
           className={cn(
@@ -75,14 +76,20 @@ export function Calendar({
             'hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:opacity-40',
             statusStyles[cell.status ?? 'future'],
             today === cell.value && 'border-blue-500 text-blue-300',
-            selected === cell.value && 'ring-2 ring-blue-500',
+            selected === cell.value &&
+              'border-blue-500 !bg-blue-500 text-white ring-2 ring-blue-500',
           )}
         >
           {cell.label ?? cell.value}
-          {cell.marker === 'files' && (
+          {cell.marker && (
             <span
               aria-hidden="true"
-              className="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-violet-400 shadow-[0_0_5px_rgba(167,139,250,0.8)]"
+              className={cn(
+                'absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full',
+                cell.marker === 'files'
+                  ? 'bg-violet-400 shadow-[0_0_5px_rgba(167,139,250,0.8)]'
+                  : 'bg-gray-400',
+              )}
             />
           )}
         </button>
